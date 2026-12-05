@@ -24,6 +24,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 final class Epub {
     static final int RESOURCE_LIMIT = 16 * 1024 * 1024;
     final File file;
+    private final Ao3Chapters ao3;
     final String title;
     final String author;
     final String tags;
@@ -98,8 +99,37 @@ final class Epub {
             }
             tags = ao3Tags.isEmpty() ? subjectNames.toString() : ao3Tags;
             summary = metadata(book, "description", match(AO3_SUMMARY, preface));
-            for (String path : chapters) chapterNames.add(match(CHAPTER_TITLE, chapterStart(zip, path)));
+            if (packagePath.equals("book.opf") && chapters.size() == 1 && chapters.get(0).equals("work.html")
+                    && "work.html".equals(manifest.get("work"))) {
+                ao3 = new Ao3Chapters(read(zip, "work.html", RESOURCE_LIMIT));
+            } else {
+                ao3 = null;
+            }
+            if (ao3 != null && ao3.titles.size() > 1) {
+                chapters.clear();
+                for (int index = 0; index < ao3.titles.size(); index++) {
+                    String path = ao3.path(index);
+                    chapters.add(path);
+                    media.put(path, "text/html");
+                }
+                chapterNames.addAll(ao3.titles);
+            } else {
+                for (String path : chapters) chapterNames.add(match(CHAPTER_TITLE, chapterStart(zip, path)));
+            }
         }
+    }
+
+    byte[] readPage(ZipFile zip, String path) throws IOException {
+        int index = chapters.indexOf(path);
+        if (ao3 != null && ao3.titles.size() > 1 && index >= 0) {
+            return ao3.page(read(zip, "work.html", RESOURCE_LIMIT), index);
+        }
+        return read(zip, path, RESOURCE_LIMIT);
+    }
+
+    int chapterForFragment(int current, String fragment) {
+        if (ao3 == null || ao3.titles.size() <= 1 || fragment == null) return current;
+        return fragment.equals("endnotes") ? chapters.size() - 1 : current;
     }
 
     private static String metadata(Document book, String name, String fallback) {

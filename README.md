@@ -8,7 +8,7 @@ A personal Android library for downloaded AO3 EPUB and HTML files. The app keeps
 2. Use JDK 17 or 21 for Gradle and install Android SDK Platform 35 and Build Tools 35.0.0 when prompted.
 3. Select the `app` run configuration and an Android 7.0 or newer device, then click **Run**. You can also build a debug APK with `./gradlew assembleDebug`.
 
-The app's **Import fic** button opens Android's file picker. Choose your downloaded EPUB or HTML file. HTML downloads open as one continuous document, with any built-in chapter links available in the reader. The options beside each fic let you rename it in the library, choose a picture, favorite it, move it, or remove the library copy. Folder options let you rename a folder or choose its picture. Search matches folder names, fic titles, original filenames, and authors.
+The app's **Import fic** button opens Android's file picker. Choose your downloaded EPUB or HTML file. The reader lists separate chapters when the HTML download contains AO3 chapter markup, including for previously imported copies. A saved position from the old continuous view may need to be set again. The options beside each fic let you rename it in the library, choose a picture, favorite it, move it, or remove the library copy. Folder options let you rename a folder or choose its picture. Search matches folder names, fic titles, original filenames, and authors.
 
 Use **New card** to enter a title, author, tags, and description by hand. Tap a manual card to edit it, or use its options to choose a picture, move it, or add it to Favorites. Manual cards are catalog entries.
 

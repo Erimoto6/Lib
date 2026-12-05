@@ -776,7 +776,7 @@ public final class LibraryActivity extends Activity {
                 if (type == null) return denied();
                 if ("application/xhtml+xml".equals(type)) type = "text/html";
                 try (ZipFile zip = new ZipFile(book.file)) {
-                    byte[] data = Epub.read(zip, path, Epub.RESOURCE_LIMIT);
+                    byte[] data = book.readPage(zip, path);
                     Map<String, String> headers = Collections.singletonMap("Content-Security-Policy",
                             "default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'none'");
                     String encoding = type.startsWith("text/") ? "UTF-8" : null;
@@ -795,6 +795,7 @@ public final class LibraryActivity extends Activity {
                 String path = uri.getPath().substring(1);
                 int target = book.chapters.indexOf(path);
                 if (target < 0) return true;
+                target = book.chapterForFragment(target, uri.getFragment());
                 if (target == chapter && uri.getFragment() != null) return false;
                 loadChapter(target, uri.getFragment(), 0);
                 return true;
