@@ -1,3 +1,17 @@
-# Lib
+# Fic Library
 
-# ill put my fav ao3 fics here
+A personal Android library for downloaded AO3 EPUBs. The app keeps imported books, folder pictures, favorites, bookmarks, and reading progress in private device storage. There is no account, cloud backup, or internet permission.
+
+## Run in Android Studio
+
+1. Open the repository root as an existing Android Studio project.
+2. Use JDK 17 or 21 for Gradle and install Android SDK Platform 35 and Build Tools 35.0.0 when prompted.
+3. Select the `app` run configuration and an Android 7.0 or newer device, then click **Run**. You can also build a debug APK with `./gradlew assembleDebug`.
+
+The app's **Import EPUB** button opens Android's file picker. Choose your downloaded EPUB. The options beside each fic let you rename it in the library, choose a picture, favorite it, move it, or remove the library copy. Folder options let you rename a folder or choose its picture. Search matches folder names, fic titles, original filenames, and authors.
+
+Use **New card** to enter a title, author, tags, and description by hand. Tap a manual card to edit it, or use its options to choose a picture, move it, or add it to Favorites. Manual cards are catalog entries.
+
+Open an imported fic to navigate its sections or save a named color bookmark. **Continue reading** opens the most recently read fic at its saved position. Keep your original downloads if you want to restore the books after uninstalling the app or clearing its data.
+
+The downloadable APK is a debug build signed in the cloud. Your local Android Studio build normally uses its own debug key. An APK update must use the same key as the installed version. Use the same build and signing setup consistently if you want to keep the phone's library across updates.
