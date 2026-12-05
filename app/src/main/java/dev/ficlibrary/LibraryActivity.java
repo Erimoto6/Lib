@@ -53,7 +53,7 @@ import java.util.concurrent.Executors;
 import java.util.zip.ZipFile;
 
 public final class LibraryActivity extends Activity {
-    private static final int PICK_EPUB = 1;
+    private static final int PICK_FIC = 1;
     private static final int PICK_PICTURE = 2;
     private static final long IMPORT_LIMIT = 128L * 1024 * 1024;
     private static final int PAPER = 0xfffff8ef;
@@ -207,7 +207,7 @@ public final class LibraryActivity extends Activity {
             button(actions, "New folder", this::addFolder);
             LinearLayout add = row();
             page.addView(add);
-            button(add, importing ? "Importing…" : "Import EPUB", this::pickBook);
+            button(add, importing ? "Importing…" : "Import fic", this::pickBook);
             button(add, "New card", () -> editManualCard(null));
         }
 
@@ -286,7 +286,7 @@ public final class LibraryActivity extends Activity {
         }
         if (results.getChildCount() == 0) {
             TextView empty = label(loadingLibrary ? "Loading library…" : !filter.isEmpty() ? "No matches." : favorites
-                    ? "Favorite a fic from its options menu." : "Import an EPUB or create a folder to get started.", 16, false);
+                    ? "Favorite a fic from its options menu." : "Import an EPUB or HTML file, or create a folder.", 16, false);
             empty.setPadding(dp(3), dp(18), dp(3), 0);
             results.addView(empty);
         }
@@ -657,7 +657,7 @@ public final class LibraryActivity extends Activity {
         Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         picker.addCategory(Intent.CATEGORY_OPENABLE);
         picker.setType("*/*");
-        startActivityForResult(picker, PICK_EPUB);
+        startActivityForResult(picker, PICK_FIC);
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
@@ -671,7 +671,7 @@ public final class LibraryActivity extends Activity {
             }
             return;
         }
-        if (request != PICK_EPUB || result != RESULT_OK || data == null || data.getData() == null) return;
+        if (request != PICK_FIC || result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         String destination = folder;
         importing = true;
@@ -682,6 +682,7 @@ public final class LibraryActivity extends Activity {
     private void importBook(Uri uri, String destination) {
         String id = UUID.randomUUID().toString();
         File temporary = null;
+        File packaged = null;
         File output = new File(storage, id + ".epub");
         try {
             temporary = File.createTempFile("import-", ".tmp", getCacheDir());
@@ -697,16 +698,26 @@ public final class LibraryActivity extends Activity {
                     stream.write(bytes, 0, count);
                 }
             }
-            new Epub(temporary);
-            if (!temporary.renameTo(output)) throw new IllegalStateException("Could not save EPUB");
-            Epub imported = new Epub(output);
             String filename = "";
             try (Cursor cursor = getContentResolver().query(uri,
                     new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-                if (cursor != null && cursor.moveToFirst()) filename = cursor.getString(0);
+                if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) filename = cursor.getString(0);
             } catch (Exception ignored) {
-                // Some document providers only expose the EPUB stream.
+                // Some document providers only expose the file stream.
             }
+            String extension = filename.toLowerCase(Locale.ROOT);
+            boolean html = extension.endsWith(".html") || extension.endsWith(".htm")
+                    || extension.endsWith(".xhtml") || "text/html".equals(getContentResolver().getType(uri))
+                    || "application/xhtml+xml".equals(getContentResolver().getType(uri));
+            File bookFile = temporary;
+            if (html) {
+                packaged = File.createTempFile("html-import-", ".tmp", getCacheDir());
+                HtmlImport.packageBook(temporary, packaged, filename);
+                bookFile = packaged;
+            }
+            new Epub(bookFile);
+            if (!bookFile.renameTo(output)) throw new IllegalStateException("Could not save fic");
+            Epub imported = new Epub(output);
             state.edit().putString("folder:" + id, destination).putString("filename:" + id, filename).apply();
             runOnUiThread(() -> finishImport(id, imported));
         } catch (Exception error) {
@@ -714,6 +725,7 @@ public final class LibraryActivity extends Activity {
             runOnUiThread(() -> finishImport(id, null));
         } finally {
             if (temporary != null) temporary.delete();
+            if (packaged != null) packaged.delete();
         }
     }
 
@@ -722,7 +734,7 @@ public final class LibraryActivity extends Activity {
         importing = false;
         if (imported != null) books.put(id, imported);
         if (active == null) showLibrary();
-        notifyUser(imported == null ? "Could not import this EPUB." : "Imported " + imported.title);
+        notifyUser(imported == null ? "Could not import this file. Choose an EPUB or an AO3 HTML download." : "Imported " + imported.title);
     }
 
     private void openBook(String id) {
