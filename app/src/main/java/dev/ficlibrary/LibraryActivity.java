@@ -35,6 +35,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -219,6 +220,10 @@ public final class LibraryActivity extends Activity {
     }
 
     private Button actionButton(String title, Runnable action) {
+        return actionButton(title, view -> action.run());
+    }
+
+    private Button actionButton(String title, View.OnClickListener action) {
         Button button = new Button(themedContext());
         button.setText(title);
         button.setTextColor(palette.text);
@@ -229,7 +234,7 @@ public final class LibraryActivity extends Activity {
         button.setMinHeight(dp(48));
         button.setMinimumHeight(dp(48));
         button.setPadding(dp(4), dp(3), dp(4), dp(3));
-        tappable(button, palette.tile, 8, action);
+        tappable(button, palette.tile, 8, () -> action.onClick(button));
         return button;
     }
 
@@ -267,6 +272,10 @@ public final class LibraryActivity extends Activity {
         showLibrary();
     }
 
+    private boolean inFolder() {
+        return !favorites && !folder.isEmpty();
+    }
+
     private void showLibrary() {
         savePosition();
         releaseReader();
@@ -300,7 +309,14 @@ public final class LibraryActivity extends Activity {
         int searchWidth = Math.min(160, Math.max(96, getResources().getConfiguration().screenWidthDp / 3));
         LinearLayout.LayoutParams searchLayout = new LinearLayout.LayoutParams(dp(searchWidth), dp(48));
         searchLayout.leftMargin = dp(10);
-        header.addView(search, searchLayout);
+        if (inFolder()) {
+            Button back = actionButton("‹", this::onBackPressed);
+            back.setContentDescription("Back to parent folder");
+            back.setTextSize(24);
+            header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        } else {
+            header.addView(search, searchLayout);
+        }
         LinearLayout.LayoutParams headerLayout = new LinearLayout.LayoutParams(-1, -2);
         headerLayout.bottomMargin = dp(12);
         page.addView(header, headerLayout);
@@ -308,19 +324,28 @@ public final class LibraryActivity extends Activity {
         LinearLayout actions = row();
         actions.setPadding(dp(14), 0, dp(14), 0);
         page.addView(actions);
-        if (favorites || !folder.isEmpty()) button(actions, "Back", this::onBackPressed);
-        else button(actions, "Favorites", () -> navigate(folder, true));
+        if (inFolder()) {
+            button(actions, importing ? "Importing…" : "Import fic", this::pickBook);
+        } else if (favorites) {
+            button(actions, "Back", this::onBackPressed);
+        } else {
+            button(actions, "Favorites", () -> navigate(folder, true));
+        }
         if (!favorites) {
             button(actions, "New Folder", this::addFolder);
             LinearLayout add = row();
             add.setPadding(dp(14), 0, dp(14), 0);
             page.addView(add);
-            button(add, importing ? "Importing…" : "Import fic", this::pickBook);
-            button(add, "New Fic", () -> editManualCard(null));
+            if (inFolder()) {
+                add.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+            } else {
+                button(add, importing ? "Importing…" : "Import fic", this::pickBook);
+            }
+            button(add, "New Fic", () -> editFicCard(null));
         }
 
         String last = state.getString("last", "");
-        if (books.containsKey(last)) {
+        if (!inFolder() && books.containsKey(last)) {
             LinearLayout resume = new LinearLayout(this);
             resume.setOrientation(LinearLayout.VERTICAL);
             resume.setPadding(dp(12), dp(8), dp(12), dp(8));
@@ -332,7 +357,7 @@ public final class LibraryActivity extends Activity {
             book.setMaxLines(2);
             book.setEllipsize(TextUtils.TruncateAt.END);
             resume.addView(book);
-            TextView author = label(books.get(last).author, 13, false);
+            TextView author = label(state.getString("author:" + last, books.get(last).author), 13, false);
             author.setTextColor(palette.secondary);
             resume.addView(author);
             tappable(resume, palette.tile, 8, () -> openBook(last));
@@ -349,13 +374,15 @@ public final class LibraryActivity extends Activity {
         results.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(results);
         page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        Button theme = actionButton("Theme", this::showThemes);
-        theme.setTextColor(palette.accent);
-        theme.setPadding(dp(16), 0, dp(16), 0);
-        LinearLayout.LayoutParams themeLayout = new LinearLayout.LayoutParams(-2, -2);
-        themeLayout.gravity = Gravity.START;
-        themeLayout.topMargin = dp(8);
-        page.addView(theme, themeLayout);
+        if (!inFolder()) {
+            Button theme = actionButton("Theme", this::showThemes);
+            theme.setTextColor(palette.accent);
+            theme.setPadding(dp(16), 0, dp(16), 0);
+            LinearLayout.LayoutParams themeLayout = new LinearLayout.LayoutParams(-2, -2);
+            themeLayout.gravity = Gravity.START;
+            themeLayout.topMargin = dp(8);
+            page.addView(theme, themeLayout);
+        }
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence text, int start, int before, int count) {
@@ -369,7 +396,7 @@ public final class LibraryActivity extends Activity {
 
     private void fillResults() {
         results.removeAllViews();
-        String filter = query.trim().toLowerCase(Locale.ROOT);
+        String filter = inFolder() ? "" : query.trim().toLowerCase(Locale.ROOT);
         if (!favorites) {
             ArrayList<String> folders = children(folder);
             if (!filter.isEmpty()) {
@@ -389,15 +416,20 @@ public final class LibraryActivity extends Activity {
             if (favorites && !starred) continue;
             if (!favorites && filter.isEmpty() && !folder.equals(state.getString("folder:" + id, ""))) continue;
             JSONObject manual = book == null ? manualCard(id) : null;
-            String author = book == null ? manual.optString("author") : book.author;
+            String author = book == null ? manual.optString("author") : state.getString("author:" + id, book.author);
             String searchable = bookTitle(id) + " " + author
                     + (book == null ? "" : " " + book.title + " " + state.getString("filename:" + id, ""));
             if (!searchable.toLowerCase(Locale.ROOT).contains(filter)) continue;
-            String tags = book == null ? asHtml(manual.optString("tags")) : book.tags;
-            String summary = book == null ? asHtml(manual.optString("summary")) : book.summary;
-            Runnable open = book == null ? () -> editManualCard(id) : () -> openBook(id);
-            card((starred ? "★  " : "") + bookTitle(id), author, tags, summary,
-                    entryImage(id), book, open, () -> bookOptions(id));
+            String tags = book == null ? asHtml(manual.optString("tags")) : editedMarkup(id, "tags", book.tags);
+            String summary = book == null ? asHtml(manual.optString("summary")) : editedMarkup(id, "summary", book.summary);
+            Runnable open = book == null ? () -> editFicCard(id) : () -> openBook(id);
+            String title = (starred ? "★  " : "") + bookTitle(id);
+            View.OnClickListener options = view -> bookOptions(id, view);
+            if (inFolder()) {
+                compactCard(title, author, tags, entryImage(id), book, open, options);
+            } else {
+                card(title, author, tags, summary, entryImage(id), book, open, options);
+            }
         }
         if (results.getChildCount() == 0) {
             TextView empty = label(loadingLibrary ? "Loading library…" : !filter.isEmpty() ? "No matches." : favorites
@@ -459,8 +491,63 @@ public final class LibraryActivity extends Activity {
         }
     }
 
+    private Bitmap cardCover(File picture, Epub book) {
+        Bitmap bitmap = picture.isFile() ? BitmapFactory.decodeFile(picture.getPath()) : null;
+        return bitmap == null ? coverImage(book) : bitmap;
+    }
+
+    private void compactCard(String title, String author, String tags, File picture, Epub book,
+                             Runnable open, View.OnClickListener options) {
+        LinearLayout card = row();
+        card.setMinimumHeight(dp(100));
+        card.setPadding(dp(10), dp(8), 0, dp(8));
+        tappable(card, palette.tile, 8, open);
+        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
+        layout.topMargin = dp(12);
+        results.addView(card, layout);
+
+        Bitmap bitmap = cardCover(picture, book);
+        if (bitmap != null) {
+            ImageView image = new ImageView(this);
+            image.setImageBitmap(bitmap);
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            image.setBackground(surface(palette.card, 8));
+            image.setClipToOutline(true);
+            LinearLayout.LayoutParams imageLayout = new LinearLayout.LayoutParams(dp(74), dp(78));
+            imageLayout.gravity = Gravity.CENTER_VERTICAL;
+            imageLayout.rightMargin = dp(10);
+            card.addView(image, imageLayout);
+        }
+
+        LinearLayout text = new LinearLayout(this);
+        text.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams textLayout = new LinearLayout.LayoutParams(0, -2, 1);
+        textLayout.gravity = Gravity.CENTER_VERTICAL;
+        card.addView(text, textLayout);
+        text.addView(previewLine(title, 14, 2, palette.text));
+        if (!author.isEmpty()) text.addView(previewLine(author, 13, 1, palette.secondary));
+        String tagPreview = plain(tags).replaceAll("\\s*\\n\\s*", " · ");
+        if (!tagPreview.isEmpty()) {
+            TextView tagLine = previewLine(tagPreview, 11, 3, palette.accent);
+            tagLine.setPadding(0, dp(4), 0, 0);
+            text.addView(tagLine);
+        }
+        Button menu = actionButton("⋮", options);
+        menu.setContentDescription("Options for " + title);
+        card.addView(menu, new LinearLayout.LayoutParams(dp(48), dp(48)));
+    }
+
+    private TextView previewLine(String value, int size, int lines, int color) {
+        TextView line = label(value, size, false);
+        line.setTypeface(Typeface.MONOSPACE);
+        line.setTextColor(color);
+        line.setMaxLines(lines);
+        line.setEllipsize(TextUtils.TruncateAt.END);
+        return line;
+    }
+
     private void card(String title, String detail, String tags, String summary, File picture, Epub book,
-                      Runnable open, Runnable options) {
+                      Runnable open, View.OnClickListener options) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(12), dp(8), dp(8), dp(10));
@@ -472,8 +559,7 @@ public final class LibraryActivity extends Activity {
         results.addView(card, layout);
         LinearLayout header = row();
         card.addView(header);
-        Bitmap bitmap = picture != null && picture.isFile() ? BitmapFactory.decodeFile(picture.getPath()) : null;
-        if (bitmap == null) bitmap = coverImage(book);
+        Bitmap bitmap = cardCover(picture, book);
         if (bitmap != null) {
             ImageView image = new ImageView(this);
             image.setImageBitmap(bitmap);
@@ -537,18 +623,27 @@ public final class LibraryActivity extends Activity {
                 : state.getString("title:" + id, book.title);
     }
 
-    private void editManualCard(String existingId) {
-        JSONObject saved = existingId == null ? new JSONObject() : manualCard(existingId);
+    private String editedMarkup(String id, String field, String fallback) {
+        String override = state.getString(field + ":" + id, null);
+        return override == null ? fallback : asHtml(override);
+    }
+
+    private void editFicCard(String existingId) {
+        Epub book = existingId == null ? null : books.get(existingId);
+        JSONObject saved = existingId == null || book != null ? new JSONObject() : manualCard(existingId);
         String destination = folder;
         ScrollView scroll = new ScrollView(this);
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(20), 0, dp(20), dp(8));
         scroll.addView(form);
-        EditText title = cardField(form, "Title", saved.optString("title"), true);
-        EditText author = cardField(form, "Author", saved.optString("author"), true);
-        EditText tags = cardField(form, "Tags", saved.optString("tags"), false);
-        EditText summary = cardField(form, "Description", saved.optString("summary"), false);
+        EditText title = cardField(form, "Title", book == null ? saved.optString("title") : bookTitle(existingId), true);
+        EditText author = cardField(form, "Author", book == null ? saved.optString("author")
+                : state.getString("author:" + existingId, book.author), true);
+        EditText tags = cardField(form, "Tags", book == null ? saved.optString("tags")
+                : state.getString("tags:" + existingId, plain(book.tags)), false);
+        EditText summary = cardField(form, "Description", book == null ? saved.optString("summary")
+                : state.getString("summary:" + existingId, plain(book.summary)), false);
         AlertDialog dialog = new AlertDialog.Builder(themedContext())
                 .setTitle(existingId == null ? "New card" : "Edit card").setView(scroll)
                 .setPositiveButton("Save", null).setNegativeButton("Cancel", null).create();
@@ -560,15 +655,22 @@ public final class LibraryActivity extends Activity {
             }
             try {
                 String id = existingId == null ? UUID.randomUUID().toString() : existingId;
-                JSONObject card = new JSONObject().put("title", name)
-                        .put("author", author.getText().toString().trim())
-                        .put("tags", tags.getText().toString().trim())
-                        .put("summary", summary.getText().toString().trim());
-                SharedPreferences.Editor edit = state.edit().putString("manual:" + id, card.toString());
-                if (existingId == null) edit.putString("folder:" + id, destination);
+                String byline = author.getText().toString().trim();
+                String tagText = tags.getText().toString().trim();
+                String description = summary.getText().toString().trim();
+                SharedPreferences.Editor edit = state.edit();
+                if (book == null) {
+                    JSONObject card = new JSONObject().put("title", name).put("author", byline)
+                            .put("tags", tagText).put("summary", description);
+                    edit.putString("manual:" + id, card.toString());
+                    if (existingId == null) edit.putString("folder:" + id, destination);
+                } else {
+                    edit.putString("title:" + id, name).putString("author:" + id, byline)
+                            .putString("tags:" + id, tagText).putString("summary:" + id, description);
+                }
                 edit.apply();
                 dialog.dismiss();
-                fillResults();
+                showLibrary();
             } catch (Exception error) {
                 notifyUser("Could not save card.");
             }
@@ -703,51 +805,64 @@ public final class LibraryActivity extends Activity {
         }).show();
     }
 
-    private void bookOptions(String id) {
+    private void bookOptions(String id, View anchor) {
         boolean starred = state.getBoolean("favorite:" + id, false);
         boolean manual = !books.containsKey(id);
-        String favorite = starred ? "Remove favorite" : "Add to favorites";
-        ArrayList<String> items = new ArrayList<>();
-        items.add(favorite);
-        items.add(manual ? "Edit card" : "Rename fic");
-        items.add("Move to folder");
-        items.add("Choose picture");
-        if (entryImage(id).exists()) items.add("Remove picture");
-        items.add("Remove from library");
-        new AlertDialog.Builder(themedContext()).setTitle(bookTitle(id)).setItems(items.toArray(new String[0]), (dialog, index) -> {
-            switch (items.get(index)) {
-                case "Add to favorites":
-                case "Remove favorite":
+        PopupMenu popup = new PopupMenu(themedContext(), anchor, Gravity.END);
+        popup.getMenu().add(0, 1, 0, "Edit");
+        popup.getMenu().add(0, 2, 1, "Details");
+        popup.getMenu().add(0, 3, 2, starred ? "Remove favorite" : "Add to favorites");
+        popup.getMenu().add(0, 4, 3, "Move to folder");
+        popup.getMenu().add(0, 5, 4, "Choose picture");
+        if (entryImage(id).exists()) popup.getMenu().add(0, 6, 5, "Remove picture");
+        popup.getMenu().add(0, 7, 6, "Remove from library");
+        popup.setOnMenuItemClickListener(item -> {
+            switch (item.getItemId()) {
+                case 1:
+                    editFicCard(id);
+                    break;
+                case 2:
+                    showFicDetails(id);
+                    break;
+                case 3:
                     state.edit().putBoolean("favorite:" + id, !starred).apply();
                     fillResults();
                     break;
-                case "Edit card":
-                    editManualCard(id);
-                    break;
-                case "Rename fic":
-                    promptName("Rename fic", bookTitle(id), name -> {
-                        state.edit().putString("title:" + id, name).apply();
-                        showLibrary();
-                    });
-                    break;
-                case "Move to folder":
+                case 4:
                     chooseFolder(id, "");
                     break;
-                case "Choose picture":
+                case 5:
                     pickPicture(id);
                     break;
-                case "Remove picture":
+                case 6:
                     new AtomicFile(entryImage(id)).delete();
                     fillResults();
                     break;
-                case "Remove from library":
+                case 7:
                     confirm(manual ? "Remove this card?" : "Remove this fic and its bookmarks?",
                             () -> removeEntry(id));
                     break;
                 default:
-                    break;
+                    return false;
             }
-        }).show();
+            return true;
+        });
+        popup.show();
+    }
+
+    private void showFicDetails(String id) {
+        Epub book = books.get(id);
+        JSONObject manual = book == null ? manualCard(id) : null;
+        String author = book == null ? manual.optString("author") : state.getString("author:" + id, book.author);
+        String tags = book == null ? manual.optString("tags") : state.getString("tags:" + id, plain(book.tags));
+        String summary = book == null ? manual.optString("summary") : state.getString("summary:" + id, plain(book.summary));
+        ArrayList<String> details = new ArrayList<>();
+        if (!author.isEmpty()) details.add(author);
+        if (!tags.isEmpty()) details.add(tags);
+        if (!summary.isEmpty()) details.add(summary);
+        new AlertDialog.Builder(themedContext()).setTitle(bookTitle(id))
+                .setMessage(details.isEmpty() ? "No additional details." : TextUtils.join("\n\n", details))
+                .setPositiveButton("Close", null).show();
     }
 
     private void chooseFolder(String book, String destination) {
@@ -779,7 +894,8 @@ public final class LibraryActivity extends Activity {
         SharedPreferences.Editor edit = state.edit().remove("manual:" + id)
                 .remove("folder:" + id).remove("favorite:" + id)
                 .remove("chapter:" + id).remove("scroll:" + id).remove("bookmarks:" + id)
-                .remove("anchor:" + id).remove("filename:" + id).remove("title:" + id);
+                .remove("anchor:" + id).remove("filename:" + id).remove("title:" + id)
+                .remove("author:" + id).remove("tags:" + id).remove("summary:" + id);
         if (id.equals(state.getString("last", ""))) edit.remove("last");
         edit.apply();
         showLibrary();
