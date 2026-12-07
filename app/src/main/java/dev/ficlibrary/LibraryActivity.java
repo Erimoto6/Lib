@@ -2,15 +2,18 @@ package dev.ficlibrary;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.text.Html;
@@ -18,7 +21,12 @@ import android.util.AtomicFile;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.text.TextUtils;
+import android.view.ContextThemeWrapper;
+import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
@@ -56,16 +64,31 @@ public final class LibraryActivity extends Activity {
     private static final int PICK_FIC = 1;
     private static final int PICK_PICTURE = 2;
     private static final long IMPORT_LIMIT = 128L * 1024 * 1024;
-    private static final int PAPER = 0xfffff8ef;
-    private static final int INK = 0xff322323;
-    private static final int WINE = 0xff842e42;
+    private enum Palette {
+        LIGHT(0xfff8f6fc, 0xffe8e1f6, 0xffffffff, 0xffd8ceed, 0xff242034, 0xff625975, 0xff54349a),
+        DARK(0xff201e2d, 0xff323047, 0xff292638, 0xff4a4168, 0xfff8f5ff, 0xffc8bfdc, 0xffcbb6ff);
+
+        final int background, tile, card, border, text, secondary, accent;
+
+        Palette(int background, int tile, int card, int border, int text, int secondary, int accent) {
+            this.background = background;
+            this.tile = tile;
+            this.card = card;
+            this.border = border;
+            this.text = text;
+            this.secondary = secondary;
+            this.accent = accent;
+        }
+    }
     private static final String BOOK_HOST = "book.invalid";
     private static final String[] COLOR_NAMES = {"Rose", "Gold", "Green", "Blue", "Purple"};
     private static final int[] COLORS = {0xff9d2345, 0xff825300, 0xff286244, 0xff255c94, 0xff70469a};
+    private static final int[] DARK_BOOKMARK_COLORS = {0xffffa8b9, 0xffffd484, 0xffa5e3bb, 0xffa6cfff, 0xffdfbaff};
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Map<String, Epub> books = new HashMap<>();
     private SharedPreferences state;
+    private Palette palette;
     private File storage;
     private LinearLayout page;
     private LinearLayout results;
@@ -84,9 +107,8 @@ public final class LibraryActivity extends Activity {
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
-        getWindow().setStatusBarColor(WINE);
-        getWindow().setNavigationBarColor(WINE);
         state = getSharedPreferences("library", MODE_PRIVATE);
+        palette = state.getBoolean("darkTheme", false) ? Palette.DARK : Palette.LIGHT;
         storage = new File(getFilesDir(), "books");
         storage.mkdirs();
         if (saved != null) {
@@ -156,14 +178,21 @@ public final class LibraryActivity extends Activity {
         page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(16), dp(12), dp(16), dp(10));
-        page.setBackgroundColor(PAPER);
+        page.setBackgroundColor(palette.background);
+        getWindow().setStatusBarColor(palette.background);
+        boolean darkSystemIcons = palette == Palette.LIGHT;
+        getWindow().setNavigationBarColor(darkSystemIcons && Build.VERSION.SDK_INT < 26
+                ? Palette.DARK.background : palette.background);
+        int flags = darkSystemIcons ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0;
+        if (darkSystemIcons && Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        getWindow().getDecorView().setSystemUiVisibility(flags);
         setContentView(page);
     }
 
     private TextView label(String text, int size, boolean serif) {
         TextView view = new TextView(this);
         view.setText(text);
-        view.setTextColor(INK);
+        view.setTextColor(palette.text);
         view.setTextSize(size);
         view.setTypeface(Typeface.create(serif ? "serif" : "sans-serif", Typeface.NORMAL));
         return view;
@@ -175,15 +204,60 @@ public final class LibraryActivity extends Activity {
         return line;
     }
 
-    private void button(LinearLayout line, String title, Runnable action) {
-        Button button = new Button(this);
+    private GradientDrawable surface(int color, int radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(dp(radius));
+        return shape;
+    }
+
+    private void tappable(View view, int color, int radius, Runnable action) {
+        view.setBackground(new RippleDrawable(ColorStateList.valueOf((palette.accent & 0xffffff) | 0x22000000),
+                surface(color, radius), null));
+        view.setOnClickListener(clicked -> action.run());
+        view.setFocusable(true);
+    }
+
+    private Button actionButton(String title, Runnable action) {
+        Button button = new Button(themedContext());
         button.setText(title);
-        button.setTextColor(WINE);
+        button.setTextColor(palette.text);
         button.setAllCaps(false);
+        button.setTypeface(Typeface.MONOSPACE);
         button.setMinWidth(0);
-        button.setPadding(dp(5), 0, dp(5), 0);
-        button.setOnClickListener(view -> action.run());
-        line.addView(button, new LinearLayout.LayoutParams(0, dp(50), 1));
+        button.setMinimumWidth(0);
+        button.setMinHeight(dp(48));
+        button.setMinimumHeight(dp(48));
+        button.setPadding(dp(4), dp(3), dp(4), dp(3));
+        tappable(button, palette.tile, 8, action);
+        return button;
+    }
+
+    private void button(LinearLayout line, String title, Runnable action) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
+        if (line.getChildCount() > 0) params.leftMargin = dp(12);
+        params.topMargin = dp(3);
+        params.bottomMargin = dp(5);
+        line.addView(actionButton(title, action), params);
+    }
+
+    private Context themedContext() {
+        return new ContextThemeWrapper(this, palette == Palette.DARK
+                ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
+    }
+
+    private void showThemes() {
+        new AlertDialog.Builder(themedContext()).setTitle("Theme")
+                .setSingleChoiceItems(new String[]{"Light mode", "Dark mode"}, palette == Palette.DARK ? 1 : 0,
+                        (dialog, choice) -> {
+                            dialog.dismiss();
+                            Palette selected = choice == 1 ? Palette.DARK : Palette.LIGHT;
+                            if (selected == palette) return;
+                            palette = selected;
+                            state.edit().putBoolean("darkTheme", palette == Palette.DARK).apply();
+                            showLibrary();
+                        })
+                .setNegativeButton("Cancel", null).show();
     }
 
     private void navigate(String destination, boolean showFavorites) {
@@ -198,38 +272,76 @@ public final class LibraryActivity extends Activity {
         releaseReader();
         active = null;
         startPage();
-        page.addView(label(favorites ? "Favorites" : folder.isEmpty() ? "Fic Library" : folderName(folder), 31, true));
+        LinearLayout header = row();
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = label(favorites ? "Favorites" : folder.isEmpty() ? "Fic Library" : folderName(folder), 24, false);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+
+        EditText search = new EditText(themedContext());
+        search.setSingleLine(true);
+        search.setTextSize(14);
+        search.setHint("Search");
+        search.setContentDescription(favorites ? "Search favorites" : "Search folders and fics");
+        search.setTextColor(palette.text);
+        search.setHintTextColor(palette.secondary);
+        search.setBackground(surface(palette.tile, 8));
+        search.setPadding(dp(9), dp(5), dp(9), dp(5));
+        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        search.setOnEditorActionListener((view, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_SEARCH) return false;
+            getSystemService(InputMethodManager.class).hideSoftInputFromWindow(view.getWindowToken(), 0);
+            view.clearFocus();
+            return true;
+        });
+        search.setText(query);
+        int searchWidth = Math.min(160, Math.max(96, getResources().getConfiguration().screenWidthDp / 3));
+        LinearLayout.LayoutParams searchLayout = new LinearLayout.LayoutParams(dp(searchWidth), dp(48));
+        searchLayout.leftMargin = dp(10);
+        header.addView(search, searchLayout);
+        LinearLayout.LayoutParams headerLayout = new LinearLayout.LayoutParams(-1, -2);
+        headerLayout.bottomMargin = dp(12);
+        page.addView(header, headerLayout);
+
         LinearLayout actions = row();
+        actions.setPadding(dp(14), 0, dp(14), 0);
         page.addView(actions);
         if (favorites || !folder.isEmpty()) button(actions, "Back", this::onBackPressed);
         else button(actions, "Favorites", () -> navigate(folder, true));
         if (!favorites) {
-            button(actions, "New folder", this::addFolder);
+            button(actions, "New Folder", this::addFolder);
             LinearLayout add = row();
+            add.setPadding(dp(14), 0, dp(14), 0);
             page.addView(add);
             button(add, importing ? "Importing…" : "Import fic", this::pickBook);
-            button(add, "New card", () -> editManualCard(null));
+            button(add, "New Fic", () -> editManualCard(null));
         }
 
         String last = state.getString("last", "");
         if (books.containsKey(last)) {
-            TextView resume = label("Continue reading\n" + bookTitle(last), 16, true);
-            resume.setTextColor(Color.WHITE);
-            resume.setPadding(dp(14), dp(10), dp(14), dp(10));
-            GradientDrawable shape = new GradientDrawable();
-            shape.setColor(WINE);
-            shape.setCornerRadius(dp(10));
-            resume.setBackground(shape);
-            resume.setOnClickListener(view -> openBook(last));
-            page.addView(resume);
+            LinearLayout resume = new LinearLayout(this);
+            resume.setOrientation(LinearLayout.VERTICAL);
+            resume.setPadding(dp(12), dp(8), dp(12), dp(8));
+            TextView caption = label("Continue Reading", 12, false);
+            caption.setTextColor(palette.accent);
+            resume.addView(caption);
+            TextView book = label(bookTitle(last), 15, false);
+            book.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            book.setMaxLines(2);
+            book.setEllipsize(TextUtils.TruncateAt.END);
+            resume.addView(book);
+            TextView author = label(books.get(last).author, 13, false);
+            author.setTextColor(palette.secondary);
+            resume.addView(author);
+            tappable(resume, palette.tile, 8, () -> openBook(last));
+            LinearLayout.LayoutParams resumeLayout = new LinearLayout.LayoutParams(-1, -2);
+            resumeLayout.topMargin = dp(8);
+            resumeLayout.bottomMargin = dp(8);
+            page.addView(resume, resumeLayout);
         }
 
-        EditText search = new EditText(this);
-        search.setSingleLine(true);
-        search.setTextSize(16);
-        search.setHint(favorites ? "Search favorites" : "Search folders and fics");
-        search.setText(query);
-        page.addView(search);
         page.setFocusableInTouchMode(true);
         page.requestFocus();
         ScrollView scroll = new ScrollView(this);
@@ -237,6 +349,13 @@ public final class LibraryActivity extends Activity {
         results.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(results);
         page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        Button theme = actionButton("Theme", this::showThemes);
+        theme.setTextColor(palette.accent);
+        theme.setPadding(dp(16), 0, dp(16), 0);
+        LinearLayout.LayoutParams themeLayout = new LinearLayout.LayoutParams(-2, -2);
+        themeLayout.gravity = Gravity.START;
+        themeLayout.topMargin = dp(8);
+        page.addView(theme, themeLayout);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence text, int start, int before, int count) {
@@ -260,11 +379,7 @@ public final class LibraryActivity extends Activity {
                 }
                 folders.sort(Comparator.comparing(this::folderName, String.CASE_INSENSITIVE_ORDER));
             }
-            for (String id : folders) {
-                if (!folderName(id).toLowerCase(Locale.ROOT).contains(filter)) continue;
-                card(folderName(id), "Folder", "", "", entryImage(id), null,
-                        () -> navigate(id, false), () -> folderOptions(id));
-            }
+            addFolderGrid(folders, filter);
         }
         ArrayList<String> ids = new ArrayList<>(entryIds());
         ids.sort(Comparator.comparing(id -> bookTitle(id).toLowerCase(Locale.ROOT)));
@@ -292,15 +407,65 @@ public final class LibraryActivity extends Activity {
         }
     }
 
+    private void addFolderGrid(ArrayList<String> folders, String filter) {
+        LinearLayout pair = null;
+        for (String id : folders) {
+            String name = folderName(id);
+            if (!name.toLowerCase(Locale.ROOT).contains(filter)) continue;
+            if (pair == null || pair.getChildCount() == 2) {
+                pair = row();
+                LinearLayout.LayoutParams rowLayout = new LinearLayout.LayoutParams(-1, -2);
+                rowLayout.topMargin = dp(10);
+                results.addView(pair, rowLayout);
+            }
+            LinearLayout tile = row();
+            tile.setGravity(Gravity.CENTER_VERTICAL);
+            tile.setMinimumHeight(dp(64));
+            tappable(tile, palette.tile, 8, () -> navigate(id, false));
+            tile.setOnLongClickListener(view -> {
+                folderOptions(id);
+                return true;
+            });
+            File picture = entryImage(id);
+            if (picture.isFile()) {
+                Bitmap bitmap = BitmapFactory.decodeFile(picture.getPath());
+                if (bitmap != null) {
+                    ImageView image = new ImageView(this);
+                    image.setImageBitmap(bitmap);
+                    image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    LinearLayout.LayoutParams imageLayout = new LinearLayout.LayoutParams(dp(30), dp(42));
+                    imageLayout.leftMargin = dp(6);
+                    tile.addView(image, imageLayout);
+                }
+            }
+            TextView title = label(name, 13, false);
+            title.setTypeface(Typeface.MONOSPACE);
+            title.setGravity(Gravity.CENTER);
+            title.setMaxLines(2);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            title.setPadding(dp(5), 0, 0, 0);
+            tile.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+            Button menu = actionButton("⋮", () -> folderOptions(id));
+            menu.setContentDescription("Options for " + name);
+            tile.addView(menu, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            LinearLayout.LayoutParams tileLayout = new LinearLayout.LayoutParams(0, -1, 1);
+            if (pair.getChildCount() == 1) tileLayout.leftMargin = dp(12);
+            pair.addView(tile, tileLayout);
+        }
+        if (pair != null && pair.getChildCount() == 1) {
+            LinearLayout.LayoutParams spacer = new LinearLayout.LayoutParams(0, 1, 1);
+            spacer.leftMargin = dp(12);
+            pair.addView(new View(this), spacer);
+        }
+    }
+
     private void card(String title, String detail, String tags, String summary, File picture, Epub book,
                       Runnable open, Runnable options) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(12), dp(8), dp(8), dp(10));
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(0xfffffdf9);
-        shape.setCornerRadius(dp(9));
-        shape.setStroke(dp(1), 0xffe8d9cc);
+        GradientDrawable shape = surface(palette.card, 9);
+        shape.setStroke(dp(1), palette.border);
         card.setBackground(shape);
         LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
         layout.setMargins(0, dp(6), 0, dp(4));
@@ -325,15 +490,12 @@ public final class LibraryActivity extends Activity {
         if (!detail.isEmpty()) titles.addView(label(detail, 14, false));
         titles.setOnClickListener(view -> open.run());
         header.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
-        Button more = new Button(this);
-        more.setText("⋮");
+        Button more = actionButton("⋮", options);
         more.setContentDescription("Options for " + title);
-        more.setMinWidth(0);
-        more.setOnClickListener(view -> options.run());
         header.addView(more, new LinearLayout.LayoutParams(dp(46), dp(48)));
         if (!tags.isEmpty()) {
             TextView tagLine = label(plain(tags), 14, false);
-            tagLine.setTextColor(WINE);
+            tagLine.setTextColor(palette.accent);
             tagLine.setPadding(0, dp(6), 0, dp(2));
             card.addView(tagLine);
         }
@@ -387,7 +549,7 @@ public final class LibraryActivity extends Activity {
         EditText author = cardField(form, "Author", saved.optString("author"), true);
         EditText tags = cardField(form, "Tags", saved.optString("tags"), false);
         EditText summary = cardField(form, "Description", saved.optString("summary"), false);
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(themedContext())
                 .setTitle(existingId == null ? "New card" : "Edit card").setView(scroll)
                 .setPositiveButton("Save", null).setNegativeButton("Cancel", null).create();
         dialog.setOnShowListener(unused -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
@@ -415,7 +577,7 @@ public final class LibraryActivity extends Activity {
     }
 
     private EditText cardField(LinearLayout form, String field, String value, boolean singleLine) {
-        EditText input = new EditText(this);
+        EditText input = new EditText(themedContext());
         input.setSingleLine(singleLine);
         if (!singleLine) input.setMaxLines(6);
         input.setHint(field);
@@ -513,7 +675,7 @@ public final class LibraryActivity extends Activity {
         items.add("Choose picture");
         if (entryImage(id).exists()) items.add("Remove picture");
         if (empty) items.add("Delete empty folder");
-        new AlertDialog.Builder(this).setTitle(folderName(id)).setItems(items.toArray(new String[0]), (dialog, index) -> {
+        new AlertDialog.Builder(themedContext()).setTitle(folderName(id)).setItems(items.toArray(new String[0]), (dialog, index) -> {
             switch (items.get(index)) {
                 case "Rename":
                     promptName("Rename folder", folderName(id), name -> {
@@ -552,7 +714,7 @@ public final class LibraryActivity extends Activity {
         items.add("Choose picture");
         if (entryImage(id).exists()) items.add("Remove picture");
         items.add("Remove from library");
-        new AlertDialog.Builder(this).setTitle(bookTitle(id)).setItems(items.toArray(new String[0]), (dialog, index) -> {
+        new AlertDialog.Builder(themedContext()).setTitle(bookTitle(id)).setItems(items.toArray(new String[0]), (dialog, index) -> {
             switch (items.get(index)) {
                 case "Add to favorites":
                 case "Remove favorite":
@@ -593,7 +755,7 @@ public final class LibraryActivity extends Activity {
         String[] names = new String[folders.size() + 1];
         names[0] = destination.isEmpty() ? "Move to library root" : "Move here";
         for (int index = 0; index < folders.size(); index++) names[index + 1] = folderName(folders.get(index));
-        AlertDialog.Builder picker = new AlertDialog.Builder(this)
+        AlertDialog.Builder picker = new AlertDialog.Builder(themedContext())
                 .setTitle(destination.isEmpty() ? "Choose folder" : folderName(destination))
                 .setItems(names, (dialog, index) -> {
                     if (index == 0) {
@@ -626,10 +788,10 @@ public final class LibraryActivity extends Activity {
     private interface NameAction { void accept(String name); }
 
     private void promptName(String title, String current, NameAction action) {
-        EditText input = new EditText(this);
+        EditText input = new EditText(themedContext());
         input.setSingleLine(true);
         input.setText(current);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(title).setView(input)
+        AlertDialog dialog = new AlertDialog.Builder(themedContext()).setTitle(title).setView(input)
                 .setPositiveButton("Save", null).setNegativeButton("Cancel", null).create();
         dialog.setOnShowListener(unused -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String name = input.getText().toString().trim();
@@ -644,7 +806,7 @@ public final class LibraryActivity extends Activity {
     }
 
     private void confirm(String title, Runnable action) {
-        new AlertDialog.Builder(this).setTitle(title).setNegativeButton("Cancel", null)
+        new AlertDialog.Builder(themedContext()).setTitle(title).setNegativeButton("Cancel", null)
                 .setPositiveButton("Remove", (dialog, index) -> action.run()).show();
     }
 
@@ -757,8 +919,14 @@ public final class LibraryActivity extends Activity {
         page.addView(heading);
         position = label("", 14, false);
         page.addView(position);
-        reader = new WebView(this);
-        reader.setBackgroundColor(PAPER);
+        reader = new WebView(themedContext());
+        reader.setBackgroundColor(palette.background);
+        if (Build.VERSION.SDK_INT >= 33) {
+            reader.getSettings().setAlgorithmicDarkeningAllowed(palette == Palette.DARK);
+        } else if (Build.VERSION.SDK_INT >= 29) {
+            reader.getSettings().setForceDark(palette == Palette.DARK
+                    ? android.webkit.WebSettings.FORCE_DARK_ON : android.webkit.WebSettings.FORCE_DARK_OFF);
+        }
         reader.getSettings().setAllowFileAccess(false);
         reader.getSettings().setAllowContentAccess(false);
         reader.getSettings().setJavaScriptEnabled(false);
@@ -860,7 +1028,7 @@ public final class LibraryActivity extends Activity {
             String title = plain(book.chapterNames.get(index));
             names[index] = (index + 1) + ". " + (title.isEmpty() ? "Untitled section" : title);
         }
-        new AlertDialog.Builder(this).setTitle("Chapters").setSingleChoiceItems(names, chapter, (dialog, index) -> {
+        new AlertDialog.Builder(themedContext()).setTitle("Chapters").setSingleChoiceItems(names, chapter, (dialog, index) -> {
             loadChapter(index, null, 0);
             dialog.dismiss();
         }).setNegativeButton("Cancel", null).show();
@@ -896,16 +1064,16 @@ public final class LibraryActivity extends Activity {
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(20), 0, dp(20), 0);
-        EditText name = new EditText(this);
+        EditText name = new EditText(themedContext());
         name.setSingleLine(true);
         name.setHint("Bookmark name");
         form.addView(name);
-        Spinner color = new Spinner(this);
-        ArrayAdapter<String> colors = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, COLOR_NAMES);
+        Spinner color = new Spinner(themedContext());
+        ArrayAdapter<String> colors = new ArrayAdapter<>(themedContext(), android.R.layout.simple_spinner_item, COLOR_NAMES);
         colors.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         color.setAdapter(colors);
         form.addView(color);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Add bookmark").setView(form)
+        AlertDialog dialog = new AlertDialog.Builder(themedContext()).setTitle("Add bookmark").setView(form)
                 .setNegativeButton("Cancel", null).setPositiveButton("Save", null).create();
         dialog.setOnShowListener(unused -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String text = name.getText().toString().trim();
@@ -931,7 +1099,7 @@ public final class LibraryActivity extends Activity {
         String id = active;
         JSONArray marks = bookmarks(id);
         if (marks.length() == 0) {
-            new AlertDialog.Builder(this).setTitle("Bookmarks").setMessage("No bookmarks for this fic yet.")
+            new AlertDialog.Builder(themedContext()).setTitle("Bookmarks").setMessage("No bookmarks for this fic yet.")
                     .setPositiveButton("Close", null).show();
             return;
         }
@@ -940,7 +1108,7 @@ public final class LibraryActivity extends Activity {
         list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(dp(16), 0, dp(16), 0);
         scroll.addView(list);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Bookmarks").setView(scroll)
+        AlertDialog dialog = new AlertDialog.Builder(themedContext()).setTitle("Bookmarks").setView(scroll)
                 .setNegativeButton("Close", null).create();
         for (int index = 0; index < marks.length(); index++) {
             JSONObject mark = marks.optJSONObject(index);
@@ -950,7 +1118,8 @@ public final class LibraryActivity extends Activity {
             int color = Math.max(0, Math.min(COLORS.length - 1, mark.optInt("color")));
             LinearLayout line = row();
             TextView name = label(mark.optString("name") + "\nSection " + (section + 1), 17, false);
-            name.setTextColor(COLORS[color]);
+            int[] bookmarkColors = palette == Palette.DARK ? DARK_BOOKMARK_COLORS : COLORS;
+            name.setTextColor(bookmarkColors[color]);
             name.setPadding(0, dp(8), 0, dp(8));
             name.setOnClickListener(view -> {
                 loadChapter(section, null, mark.optInt("scroll"));
