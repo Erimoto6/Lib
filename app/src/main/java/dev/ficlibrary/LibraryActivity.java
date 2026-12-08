@@ -819,6 +819,14 @@ public final class LibraryActivity extends Activity {
         String id = UUID.randomUUID().toString();
         promptFolderName("New folder", "", name -> {
             if (state.contains("parent:" + id)) return;
+            for (String sibling : children(parent)) {
+                if (folderName(sibling).trim().equalsIgnoreCase(name)) {
+                    query = "";
+                    showLibrary();
+                    notifyUser("Folder already exists: " + folderName(sibling));
+                    return;
+                }
+            }
             state.edit().putString("name:" + id, name).putString("parent:" + id, parent).apply();
             query = "";
             showLibrary();
