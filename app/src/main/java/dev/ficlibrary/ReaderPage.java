@@ -22,6 +22,29 @@ final class ReaderPage {
     private static final Pattern SUMMARY = Pattern.compile(
             "(?is)<(?:p|h[2-6])\\b[^>]*>\\s*Summary:?\\s*</(?:p|h[2-6])>\\s*<blockquote\\b[^>]*>.*?</blockquote>");
 
+    private static final Pattern STORY_BLOCK = Pattern.compile(
+            "(?is)<!--\\s*chapter content\\s*-->(.*?)<!--\\s*/chapter content\\s*-->");
+    private static final Pattern NON_STORY = Pattern.compile(
+            "(?is)<(head|style|script)\\b[^>]*>.*?</\\1\\s*>");
+
+    private static final Pattern AFTERWORD = Pattern.compile(
+            "(?is)<div\\b[^>]*\\bid\\s*=\\s*['\"]afterword['\"][^>]*>");
+    private static final Pattern DOWNLOAD_HEADING = Pattern.compile(
+            "(?is)^\\s*<h2\\b[^>]*\\btoc-heading\\b[^>]*>.*?</h2\\s*>");
+
+    static String editableStory(byte[] page) {
+        String html = new String(page, StandardCharsets.UTF_8);
+        Matcher story = STORY_BLOCK.matcher(html);
+        if (story.find()) return NON_STORY.matcher(story.group(1)).replaceAll("");
+        Matcher chapters = CHAPTERS.matcher(html);
+        if (AO3_MARKER.matcher(html).find() && chapters.find()) {
+            Matcher afterword = AFTERWORD.matcher(html);
+            int end = afterword.find(chapters.end()) ? afterword.start() : html.length();
+            html = DOWNLOAD_HEADING.matcher(html.substring(chapters.end(), end)).replaceFirst("");
+        }
+        return NON_STORY.matcher(html).replaceAll("");
+    }
+
     static byte[] render(byte[] page, int font, int size) {
         String html = new String(page, StandardCharsets.UTF_8);
         boolean archive = AO3_LAYOUT.matcher(html).find() && AO3_MARKER.matcher(html).find();
