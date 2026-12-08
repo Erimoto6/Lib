@@ -18,12 +18,14 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.text.Html;
+import android.text.InputType;
 import android.util.AtomicFile;
 import android.text.TextUtils;
 import android.view.ContextThemeWrapper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
@@ -98,6 +100,7 @@ public final class LibraryActivity extends Activity {
     private Palette palette;
     private File storage;
     private LinearLayout page;
+    private LinearLayout editorReturnPage;
     private LinearLayout results;
     private Button chapterPicker;
     private WebView reader;
@@ -154,7 +157,7 @@ public final class LibraryActivity extends Activity {
                 if (books.containsKey(reopen)) openBook(reopen);
                 else if (reopenDetails != null && (books.containsKey(reopenDetails)
                         || state.contains("manual:" + reopenDetails))) showFicDetails(reopenDetails);
-                else if (detailsId == null) showLibrary();
+                else if (detailsId == null && editorReturnPage == null) showLibrary();
                 if (failed > 0) notifyUser("Some EPUBs could not be opened.");
             });
         });
@@ -183,7 +186,8 @@ public final class LibraryActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (active != null || detailsId != null) showLibrary();
+        if (editorReturnPage != null) closeChapterEditor();
+        else if (active != null || detailsId != null) showLibrary();
         else if (!query.trim().isEmpty()) navigate(folder, favorites);
         else if (favorites) navigate(folder, false);
         else if (!folder.isEmpty()) navigate(state.getString("parent:" + folder, ""), false);
@@ -477,17 +481,15 @@ public final class LibraryActivity extends Activity {
                 return true;
             });
             File picture = entryImage(id);
-            if (picture.isFile()) {
-                Bitmap bitmap = BitmapFactory.decodeFile(picture.getPath());
-                if (bitmap != null) {
-                    ImageView image = new ImageView(this);
-                    image.setImageBitmap(bitmap);
-                    image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                    FrameLayout.LayoutParams imageLayout = new FrameLayout.LayoutParams(
-                            dp(30), dp(42), Gravity.START | Gravity.CENTER_VERTICAL);
-                    imageLayout.setMarginStart(dp(6));
-                    tile.addView(image, imageLayout);
-                }
+            Bitmap bitmap = picture.isFile() ? BitmapFactory.decodeFile(picture.getPath()) : null;
+            if (bitmap != null) {
+                ImageView image = new ImageView(this);
+                image.setImageBitmap(bitmap);
+                image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                FrameLayout.LayoutParams imageLayout = new FrameLayout.LayoutParams(
+                        dp(30), dp(42), Gravity.START | Gravity.CENTER_VERTICAL);
+                imageLayout.setMarginStart(dp(6));
+                tile.addView(image, imageLayout);
             }
             TextView title = label(name, 13, false);
             title.setTypeface(Typeface.MONOSPACE);
@@ -496,8 +498,10 @@ public final class LibraryActivity extends Activity {
             title.setIncludeFontPadding(false);
             title.setMaxLines(2);
             title.setEllipsize(TextUtils.TruncateAt.END);
-            title.setPaddingRelative(dp(40), dp(8), dp(40), dp(8));
-            FrameLayout.LayoutParams titleLayout = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
+            title.setPadding(dp(6), dp(8), dp(6), dp(8));
+            FrameLayout.LayoutParams titleLayout = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL);
+            titleLayout.setMarginStart(bitmap == null ? 0 : dp(36));
+            titleLayout.setMarginEnd(dp(48));
             tile.addView(title, titleLayout);
             Button menu = toolbarIcon("⋮", "Options for " + name, view -> folderOptions(id));
             tile.addView(menu, new FrameLayout.LayoutParams(dp(48), dp(48),
@@ -726,6 +730,7 @@ public final class LibraryActivity extends Activity {
             showChapterEditor(id, index, current == null ? new JSONObject() : current, fic, chapters);
             return;
         }
+        LinearLayout sourcePage = page;
         worker.execute(() -> {
             try {
                 JSONObject current = importedChapterEdit(id, index);
@@ -734,7 +739,7 @@ public final class LibraryActivity extends Activity {
                     current.put("story", plain(ReaderPage.editableStory(book.readPage(book.chapters.get(index)))));
                 }
                 runOnUiThread(() -> {
-                    if (!isDestroyed()) showChapterEditor(id, index, current, null, null);
+                    if (!isDestroyed() && page == sourcePage) showChapterEditor(id, index, current, null, null);
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> { if (!isDestroyed()) notifyUser("Could not load the chapter."); });
@@ -743,52 +748,114 @@ public final class LibraryActivity extends Activity {
     }
 
     private void showChapterEditor(String id, int index, JSONObject current, JSONObject fic, JSONArray chapters) {
-        LinearLayout form = dialogForm();
+        if (editorReturnPage != null) return;
+        savePosition();
+        editorReturnPage = page;
+        startPage();
+        page.setFocusableInTouchMode(true);
+
+        LinearLayout toolbar = row();
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        page.addView(toolbar);
+        addToolbarIcon(toolbar, "←", "Back from chapter editor", view -> closeChapterEditor());
+        TextView heading = label("Edit Chapter " + (index + 1), 16, false);
+        heading.setGravity(Gravity.CENTER);
+        toolbar.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
+
         ScrollView scroll = new ScrollView(this);
-        scroll.addView(form);
-        EditText title = cardField(form, "Chapter title", current.optString("title"), true);
-        EditText story = cardField(form, "Story", current.optString("story"), false);
-        story.setMinLines(4);
-        story.setGravity(Gravity.TOP | Gravity.START);
-        EditText notes = cardField(form, "Author notes", current.optString("notes"), false);
-        AlertDialog dialog = new AlertDialog.Builder(themedContext()).setTitle("Edit Chapter " + (index + 1))
-                .setView(scroll).setNegativeButton("Cancel", null).setPositiveButton("Save", null).create();
-        dialog.setOnShowListener(unused -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            String name = title.getText().toString().trim();
-            String body = story.getText().toString();
-            String noteText = notes.getText().toString();
-            if (fic != null && index == chapters.length() && body.trim().isEmpty()
-                    && name.isEmpty() && noteText.trim().isEmpty()) {
-                story.setError("Enter a title, story, or note");
-                story.requestFocus();
-                return;
-            }
-            try {
-                SharedPreferences.Editor edit = state.edit();
-                JSONObject edited = new JSONObject().put("title", name);
-                if (fic != null) {
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout document = new LinearLayout(this);
+        document.setOrientation(LinearLayout.VERTICAL);
+        document.setPadding(dp(5), dp(12), dp(5), dp(22));
+        scroll.addView(document);
+
+        EditText title = chapterEditorField(document, "Chapter title", current.optString("title"), 19, Gravity.CENTER);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        int font = state.getInt("readerFont", 0);
+        int size = ReaderPage.FONT_SIZES[state.getInt("readerFontSize", 3)];
+        Typeface bodyFont = Typeface.create(ReaderPage.FONT_FAMILIES[font], Typeface.NORMAL);
+        EditText notes = chapterEditorField(document, "Author notes", current.optString("notes"), size, Gravity.CENTER);
+        notes.setTypeface(bodyFont, Typeface.ITALIC);
+        EditText story = chapterEditorField(document, "Story", current.optString("story"), size, Gravity.TOP | Gravity.START);
+        story.setTypeface(bodyFont);
+        story.setLineSpacing(0, 1.55f);
+        story.setMinLines(6);
+        page.requestFocus();
+
+        Button save = actionButton("Save", () -> saveStoryChapter(id, index, current, fic, chapters, title, story, notes));
+        toolbar.addView(save, new LinearLayout.LayoutParams(dp(64), dp(48)));
+    }
+
+    private EditText chapterEditorField(LinearLayout document, String hint, String value, int size, int gravity) {
+        EditText field = new EditText(themedContext());
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        field.setHint(hint);
+        field.setText(value);
+        field.setTextSize(size);
+        field.setTextColor(palette.text);
+        field.setHintTextColor(palette.secondary);
+        field.setGravity(gravity);
+        field.setBackground(null);
+        field.setPadding(0, dp(8), 0, dp(8));
+        document.addView(field, new LinearLayout.LayoutParams(-1, -2));
+        return field;
+    }
+
+    private void closeChapterEditor() {
+        hideEditorKeyboard();
+        LinearLayout previous = editorReturnPage;
+        editorReturnPage = null;
+        if (active == null && detailsId == null) {
+            showLibrary();
+        } else {
+            page = previous;
+            setContentView(page);
+        }
+    }
+
+    private void hideEditorKeyboard() {
+        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(page.getWindowToken(), 0);
+    }
+
+    private void saveStoryChapter(String id, int index, JSONObject current, JSONObject fic, JSONArray chapters,
+                                  EditText title, EditText story, EditText notes) {
+        String name = title.getText().toString().trim();
+        String body = story.getText().toString();
+        String noteText = notes.getText().toString();
+        if (fic != null && index == chapters.length() && body.trim().isEmpty()
+                && name.isEmpty() && noteText.trim().isEmpty()) {
+            story.setError("Enter a title, story, or note");
+            story.requestFocus();
+            return;
+        }
+        try {
+            SharedPreferences.Editor edit = state.edit();
+            JSONObject edited = new JSONObject().put("title", name);
+            if (fic != null) {
+                edited.put("story", body).put("notes", noteText);
+                chapters.put(index, edited);
+                fic.put("chapters", chapters);
+                edit.putString("manual:" + id, fic.toString());
+                refreshWrittenBook(id, fic);
+            } else {
+                JSONObject previous = importedChapterEdit(id, index);
+                if (previous.has("story") || !body.equals(current.optString("story"))
+                        || !noteText.equals(current.optString("notes"))) {
                     edited.put("story", body).put("notes", noteText);
-                    chapters.put(index, edited);
-                    fic.put("chapters", chapters);
-                    edit.putString("manual:" + id, fic.toString());
-                    refreshWrittenBook(id, fic);
-                } else {
-                    JSONObject previous = importedChapterEdit(id, index);
-                    if (previous.has("story") || !body.equals(current.optString("story"))
-                            || !noteText.equals(current.optString("notes"))) {
-                        edited.put("story", body).put("notes", noteText);
-                    }
-                    edit.putString("chapterEdit:" + id + ":" + index, edited.toString());
                 }
-                edit.apply();
-                dialog.dismiss();
-                openBook(id);
-                if (chapter != index) loadChapter(index, null, 0);
-            } catch (org.json.JSONException error) {
-                notifyUser("Could not save chapter.");
+                edit.putString("chapterEdit:" + id + ":" + index, edited.toString());
             }
-        }));
-        dialog.show();
+            edit.apply();
+            hideEditorKeyboard();
+            editorReturnPage = null;
+            openBook(id);
+            if (chapter != index) loadChapter(index, null, 0);
+        } catch (org.json.JSONException error) {
+            notifyUser("Could not save chapter.");
+        }
     }
 
     private boolean refreshWrittenBook(String id, JSONObject fic) {
@@ -1286,7 +1353,7 @@ public final class LibraryActivity extends Activity {
         if (isDestroyed()) return;
         importing = false;
         if (imported != null) books.put(id, imported);
-        if (active == null && detailsId == null) showLibrary();
+        if (active == null && detailsId == null && editorReturnPage == null) showLibrary();
         notifyUser(imported == null ? "Could not import this file. Choose an EPUB or an AO3 HTML download." : "Imported " + imported.title);
     }
 

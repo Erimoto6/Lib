@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
 final class ReaderPage {
     static final String[] FONT_NAMES = {"Serif", "Sans serif", "Monospace"};
     static final int[] FONT_SIZES = {14, 16, 18, 19, 20, 22, 24, 26, 28};
-    private static final String[] FONT_FAMILIES = {"serif", "sans-serif", "monospace"};
+    static final String[] FONT_FAMILIES = {"serif", "sans-serif", "monospace"};
     private static final Pattern AO3_LAYOUT = Pattern.compile(
             "(?is)\\bid\\s*=\\s*['\"](?:preface|chapters|afterword)['\"]");
     private static final Pattern AO3_MARKER = Pattern.compile(
