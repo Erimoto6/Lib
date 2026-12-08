@@ -491,7 +491,8 @@ public final class LibraryActivity extends Activity {
             title.setPadding(dp(5), 0, 0, 0);
             tile.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
             addToolbarIcon(tile, "⋮", "Options for " + name, view -> folderOptions(id));
-            LinearLayout.LayoutParams tileLayout = new LinearLayout.LayoutParams(0, -1, 1);
+            // A wrap-content row must measure the folder even when its other cell is a spacer.
+            LinearLayout.LayoutParams tileLayout = new LinearLayout.LayoutParams(0, -2, 1);
             if (pair.getChildCount() == 1) tileLayout.leftMargin = dp(12);
             pair.addView(tile, tileLayout);
         }
@@ -819,14 +820,6 @@ public final class LibraryActivity extends Activity {
         String id = UUID.randomUUID().toString();
         promptFolderName("New folder", "", name -> {
             if (state.contains("parent:" + id)) return;
-            for (String sibling : children(parent)) {
-                if (folderName(sibling).trim().equalsIgnoreCase(name)) {
-                    query = "";
-                    showLibrary();
-                    notifyUser("Folder already exists: " + folderName(sibling));
-                    return;
-                }
-            }
             state.edit().putString("name:" + id, name).putString("parent:" + id, parent).apply();
             query = "";
             showLibrary();
