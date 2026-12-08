@@ -67,6 +67,7 @@ import java.util.zip.ZipFile;
 
 public final class LibraryActivity extends Activity {
     private static final int LIBRARY_CARD_GAP = 10;
+    private static final int LIBRARY_ACTION_TEXT_SP = 14;
     private static final int PICK_FIC = 1;
     private static final int PICK_PICTURE = 2;
     private static final long IMPORT_LIMIT = 128L * 1024 * 1024;
@@ -250,6 +251,7 @@ public final class LibraryActivity extends Activity {
     private Button actionButton(String title, View.OnClickListener action) {
         Button button = new Button(themedContext());
         button.setText(title);
+        button.setTextSize(LIBRARY_ACTION_TEXT_SP);
         button.setTextColor(palette.text);
         button.setAllCaps(false);
         button.setTypeface(Typeface.MONOSPACE);
@@ -492,7 +494,7 @@ public final class LibraryActivity extends Activity {
                 imageLayout.setMarginStart(dp(6));
                 tile.addView(image, imageLayout);
             }
-            TextView title = label(name, 13, false);
+            TextView title = label(name, LIBRARY_ACTION_TEXT_SP, false);
             title.setTypeface(Typeface.MONOSPACE);
             title.setGravity(Gravity.CENTER);
             title.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
