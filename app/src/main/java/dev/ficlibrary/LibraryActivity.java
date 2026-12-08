@@ -1458,7 +1458,9 @@ public final class LibraryActivity extends Activity {
                 });
             }
         });
-        page.addView(reader, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout.LayoutParams readerLayout = new LinearLayout.LayoutParams(-1, 0, 1);
+        readerLayout.topMargin = dp(12);
+        page.addView(reader, readerLayout);
         loadChapter(Math.min(state.getInt("chapter:" + id, 0), book.chapters.size() - 1),
                 state.getString("anchor:" + id, null), state.getInt("scroll:" + id, 0));
     }
