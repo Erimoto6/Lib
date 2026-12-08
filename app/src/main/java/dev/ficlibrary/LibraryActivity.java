@@ -1357,10 +1357,10 @@ public final class LibraryActivity extends Activity {
             String title = plain(book.chapterNames.get(index));
             names[index] = (index + 1) + ". " + (title.isEmpty() ? "Untitled section" : title);
         }
-        new AlertDialog.Builder(themedContext()).setTitle("Chapters").setSingleChoiceItems(names, chapter, (dialog, index) -> {
-            loadChapter(index, null, 0);
-            dialog.dismiss();
-        }).setNegativeButton("Cancel", null).show();
+        AlertDialog picker = new AlertDialog.Builder(themedContext()).setTitle("Chapters")
+                .setItems(names, (dialog, index) -> loadChapter(index, null, 0))
+                .setNegativeButton("Cancel", null).show();
+        picker.getListView().setSelection(chapter);
     }
 
     private void savePosition() {
