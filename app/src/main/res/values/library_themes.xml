@@ -1,0 +1,36 @@
+<resources>
+    <style name="LibraryLight" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#54349A</item>
+        <item name="android:alertDialogTheme">@style/LibraryLightDialog</item>
+    </style>
+
+    <style name="LibraryDark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#CBB6FF</item>
+        <item name="android:alertDialogTheme">@style/LibraryDarkDialog</item>
+    </style>
+
+    <style name="LibraryLightDialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_light</item>
+        <item name="android:colorAccent">#54349A</item>
+        <item name="android:textColorPrimary">#242034</item>
+        <item name="android:textColorSecondary">#625975</item>
+        <item name="android:buttonBarPositiveButtonStyle">@style/LibraryDialogButton</item>
+        <item name="android:buttonBarNegativeButtonStyle">@style/LibraryDialogButton</item>
+        <item name="android:buttonBarNeutralButtonStyle">@style/LibraryDialogButton</item>
+    </style>
+
+    <style name="LibraryDarkDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_dark</item>
+        <item name="android:colorAccent">#CBB6FF</item>
+        <item name="android:textColorPrimary">#F8F5FF</item>
+        <item name="android:textColorSecondary">#C8BFDC</item>
+        <item name="android:buttonBarPositiveButtonStyle">@style/LibraryDialogButton</item>
+        <item name="android:buttonBarNegativeButtonStyle">@style/LibraryDialogButton</item>
+        <item name="android:buttonBarNeutralButtonStyle">@style/LibraryDialogButton</item>
+    </style>
+
+    <style name="LibraryDialogButton" parent="@android:style/Widget.Material.Button.Borderless">
+        <item name="android:textColor">?android:attr/colorAccent</item>
+        <item name="android:textAllCaps">false</item>
+    </style>
+</resources>

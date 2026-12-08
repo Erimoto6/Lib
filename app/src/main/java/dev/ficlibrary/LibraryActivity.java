@@ -12,6 +12,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -106,6 +107,7 @@ public final class LibraryActivity extends Activity {
     private boolean loadingLibrary = true;
     private String query = "";
     private String pictureEntry;
+    private AlertDialog folderNameDialog;
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -253,7 +255,7 @@ public final class LibraryActivity extends Activity {
 
     private Context themedContext() {
         return new ContextThemeWrapper(this, palette == Palette.DARK
-                ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
+                ? R.style.LibraryDark : R.style.LibraryLight);
     }
 
     private void showThemes() {
@@ -373,14 +375,12 @@ public final class LibraryActivity extends Activity {
     }
 
     private void showLibrarySearch() {
-        EditText input = new EditText(themedContext());
-        input.setSingleLine(true);
-        input.setHint("Search");
-        input.setText(query);
+        LinearLayout form = dialogForm();
+        EditText input = cardField(form, "Search", query, true);
         input.setSelection(input.length());
         AlertDialog dialog = new AlertDialog.Builder(themedContext())
                 .setTitle(favorites ? "Search favorites" : "Search folders and fics")
-                .setView(input)
+                .setView(form)
                 .setPositiveButton("Search", (closed, which) -> {
                     query = input.getText().toString();
                     fillResults();
@@ -658,9 +658,7 @@ public final class LibraryActivity extends Activity {
         JSONObject saved = existingId == null || book != null ? new JSONObject() : manualCard(existingId);
         String destination = folder;
         ScrollView scroll = new ScrollView(this);
-        LinearLayout form = new LinearLayout(this);
-        form.setOrientation(LinearLayout.VERTICAL);
-        form.setPadding(dp(20), 0, dp(20), dp(8));
+        LinearLayout form = dialogForm();
         scroll.addView(form);
         EditText title = cardField(form, "Title", book == null ? saved.optString("title") : bookTitle(existingId), true);
         EditText author = cardField(form, "Author", book == null ? saved.optString("author")
@@ -705,13 +703,35 @@ public final class LibraryActivity extends Activity {
         dialog.show();
     }
 
+    private LinearLayout dialogForm() {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(24), dp(8), dp(24), dp(12));
+        return form;
+    }
+
     private EditText cardField(LinearLayout form, String field, String value, boolean singleLine) {
         EditText input = new EditText(themedContext());
         input.setSingleLine(singleLine);
         if (!singleLine) input.setMaxLines(6);
         input.setHint(field);
         input.setText(value);
-        form.addView(input);
+        input.setTextColor(palette.text);
+        input.setHintTextColor(palette.secondary);
+        input.setTextSize(16);
+        input.setMinHeight(dp(48));
+        input.setPadding(dp(12), dp(8), dp(12), dp(8));
+        GradientDrawable focused = surface(palette.tile, 9);
+        focused.setStroke(dp(2), palette.accent);
+        GradientDrawable resting = surface(palette.card, 9);
+        resting.setStroke(dp(1), palette.border);
+        StateListDrawable background = new StateListDrawable();
+        background.addState(new int[]{android.R.attr.state_focused}, focused);
+        background.addState(new int[0], resting);
+        input.setBackground(background);
+        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
+        if (form.getChildCount() > 0) layout.topMargin = dp(10);
+        form.addView(input, layout);
         return input;
     }
 
@@ -791,7 +811,7 @@ public final class LibraryActivity extends Activity {
 
     private void addFolder() {
         String parent = folder;
-        promptName("New folder", "", name -> {
+        promptFolderName("New folder", "", parent, null, name -> {
             String id = UUID.randomUUID().toString();
             state.edit().putString("name:" + id, name).putString("parent:" + id, parent).apply();
             fillResults();
@@ -809,7 +829,7 @@ public final class LibraryActivity extends Activity {
         new AlertDialog.Builder(themedContext()).setTitle(folderName(id)).setItems(items.toArray(new String[0]), (dialog, index) -> {
             switch (items.get(index)) {
                 case "Rename":
-                    promptName("Rename folder", folderName(id), name -> {
+                    promptFolderName("Rename folder", folderName(id), state.getString("parent:" + id, ""), id, name -> {
                         state.edit().putString("name:" + id, name).apply();
                         fillResults();
                     });
@@ -996,21 +1016,34 @@ public final class LibraryActivity extends Activity {
 
     private interface NameAction { void accept(String name); }
 
-    private void promptName(String title, String current, NameAction action) {
-        EditText input = new EditText(themedContext());
-        input.setSingleLine(true);
-        input.setText(current);
-        AlertDialog dialog = new AlertDialog.Builder(themedContext()).setTitle(title).setView(input)
+    private void promptFolderName(String title, String current, String parent, String existingId, NameAction action) {
+        if (folderNameDialog != null) return;
+        LinearLayout form = dialogForm();
+        EditText input = cardField(form, "Folder name", current, true);
+        AlertDialog dialog = new AlertDialog.Builder(themedContext()).setTitle(title).setView(form)
                 .setPositiveButton("Save", null).setNegativeButton("Cancel", null).create();
-        dialog.setOnShowListener(unused -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            String name = input.getText().toString().trim();
-            if (name.isEmpty()) {
-                input.setError("Enter a name");
-                return;
-            }
-            action.accept(name);
-            dialog.dismiss();
-        }));
+        folderNameDialog = dialog;
+        dialog.setOnDismissListener(closed -> folderNameDialog = null);
+        dialog.setOnShowListener(unused -> {
+            Button save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            save.setOnClickListener(view -> {
+                if (!save.isEnabled()) return;
+                String name = input.getText().toString().trim();
+                if (name.isEmpty()) {
+                    input.setError("Enter a name");
+                    return;
+                }
+                for (String sibling : children(parent)) {
+                    if (!sibling.equals(existingId) && folderName(sibling).trim().equalsIgnoreCase(name)) {
+                        input.setError("A folder with this name already exists here");
+                        return;
+                    }
+                }
+                save.setEnabled(false);
+                dialog.dismiss();
+                action.accept(name);
+            });
+        });
         dialog.show();
     }
 
