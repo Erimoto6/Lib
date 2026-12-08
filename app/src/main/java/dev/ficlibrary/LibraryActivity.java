@@ -304,8 +304,11 @@ public final class LibraryActivity extends Activity {
             header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         } else {
             String description = favorites ? "Search favorites" : "Search folders and fics";
-            header.addView(imageButton(R.drawable.ic_search, description, this::showLibrarySearch),
-                    new LinearLayout.LayoutParams(dp(48), dp(48)));
+            boolean filtering = !query.trim().isEmpty();
+            ImageButton search = imageButton(R.drawable.ic_search,
+                    filtering ? description + " (filter active)" : description, this::showLibrarySearch);
+            if (filtering) tappable(search, palette.tile, 8, this::showLibrarySearch);
+            header.addView(search, new LinearLayout.LayoutParams(dp(48), dp(48)));
         }
         LinearLayout.LayoutParams headerLayout = new LinearLayout.LayoutParams(-1, -2);
         headerLayout.bottomMargin = dp(12);
@@ -383,11 +386,11 @@ public final class LibraryActivity extends Activity {
                 .setView(form)
                 .setPositiveButton("Search", (closed, which) -> {
                     query = input.getText().toString();
-                    fillResults();
+                    showLibrary();
                 })
                 .setNeutralButton("Clear", (closed, which) -> {
                     query = "";
-                    fillResults();
+                    showLibrary();
                 })
                 .setNegativeButton("Cancel", null).create();
         input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
@@ -811,10 +814,11 @@ public final class LibraryActivity extends Activity {
 
     private void addFolder() {
         String parent = folder;
-        promptFolderName("New folder", "", parent, null, name -> {
+        promptFolderName("New folder", "", name -> {
             String id = UUID.randomUUID().toString();
             state.edit().putString("name:" + id, name).putString("parent:" + id, parent).apply();
-            fillResults();
+            query = "";
+            showLibrary();
         });
     }
 
@@ -829,7 +833,7 @@ public final class LibraryActivity extends Activity {
         new AlertDialog.Builder(themedContext()).setTitle(folderName(id)).setItems(items.toArray(new String[0]), (dialog, index) -> {
             switch (items.get(index)) {
                 case "Rename":
-                    promptFolderName("Rename folder", folderName(id), state.getString("parent:" + id, ""), id, name -> {
+                    promptFolderName("Rename folder", folderName(id), name -> {
                         state.edit().putString("name:" + id, name).apply();
                         fillResults();
                     });
@@ -1016,7 +1020,7 @@ public final class LibraryActivity extends Activity {
 
     private interface NameAction { void accept(String name); }
 
-    private void promptFolderName(String title, String current, String parent, String existingId, NameAction action) {
+    private void promptFolderName(String title, String current, NameAction action) {
         if (folderNameDialog != null) return;
         LinearLayout form = dialogForm();
         EditText input = cardField(form, "Folder name", current, true);
@@ -1032,12 +1036,6 @@ public final class LibraryActivity extends Activity {
                 if (name.isEmpty()) {
                     input.setError("Enter a name");
                     return;
-                }
-                for (String sibling : children(parent)) {
-                    if (!sibling.equals(existingId) && folderName(sibling).trim().equalsIgnoreCase(name)) {
-                        input.setError("A folder with this name already exists here");
-                        return;
-                    }
                 }
                 save.setEnabled(false);
                 dialog.dismiss();
