@@ -1394,8 +1394,10 @@ public final class LibraryActivity extends Activity {
                 names[index] = (index + 1) + ". " + title;
             }
         }
-        AlertDialog picker = new AlertDialog.Builder(themedContext()).setTitle("Chapters")
-                .setItems(names, (dialog, index) -> loadChapter(index, null, 0))
+        AlertDialog.Builder builder = new AlertDialog.Builder(themedContext());
+        ArrayAdapter<String> rows = new ArrayAdapter<>(builder.getContext(), R.layout.chapter_picker_row, names);
+        AlertDialog picker = builder.setTitle("Chapters")
+                .setAdapter(rows, (dialog, index) -> loadChapter(index, null, 0))
                 .setNegativeButton("Cancel", null).show();
         picker.getListView().setSelection(chapter);
     }
