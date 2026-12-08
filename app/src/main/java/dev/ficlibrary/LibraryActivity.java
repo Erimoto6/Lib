@@ -585,7 +585,7 @@ public final class LibraryActivity extends Activity {
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
         titles.setPadding(0, dp(4), 0, dp(4));
-        titles.addView(label(title, 20, true));
+        titles.addView(label(title, 15, true));
         if (!detail.isEmpty()) titles.addView(label(detail, 14, false));
         titles.setOnClickListener(view -> open.run());
         header.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
@@ -1248,7 +1248,7 @@ public final class LibraryActivity extends Activity {
         navigation.addView(chapterPicker, pickerLayout);
         addToolbarIcon(navigation, "›", "Next chapter", view -> step(1));
 
-        TextView title = label(bookTitle(id), 24, false);
+        TextView title = label(bookTitle(id), 19, false);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         title.setGravity(Gravity.CENTER);
         title.setMaxLines(2);
