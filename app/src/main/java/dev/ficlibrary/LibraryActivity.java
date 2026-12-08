@@ -490,9 +490,7 @@ public final class LibraryActivity extends Activity {
             title.setEllipsize(TextUtils.TruncateAt.END);
             title.setPadding(dp(5), 0, 0, 0);
             tile.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-            Button menu = actionButton("⋮", () -> folderOptions(id));
-            menu.setContentDescription("Options for " + name);
-            tile.addView(menu, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            addToolbarIcon(tile, "⋮", "Options for " + name, view -> folderOptions(id));
             LinearLayout.LayoutParams tileLayout = new LinearLayout.LayoutParams(0, -1, 1);
             if (pair.getChildCount() == 1) tileLayout.leftMargin = dp(12);
             pair.addView(tile, tileLayout);
@@ -817,8 +815,10 @@ public final class LibraryActivity extends Activity {
 
     private void addFolder() {
         String parent = folder;
+        // One ID per dialog, so a repeated callback cannot create another folder.
+        String id = UUID.randomUUID().toString();
         promptFolderName("New folder", "", name -> {
-            String id = UUID.randomUUID().toString();
+            if (state.contains("parent:" + id)) return;
             state.edit().putString("name:" + id, name).putString("parent:" + id, parent).apply();
             query = "";
             showLibrary();
@@ -1034,15 +1034,15 @@ public final class LibraryActivity extends Activity {
         dialog.setOnShowListener(unused -> {
             Button save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
             save.setOnClickListener(view -> {
-                if (!save.isEnabled()) return;
+                if (folderNameDialog != dialog || !dialog.isShowing() || !save.isEnabled()) return;
                 String name = input.getText().toString().trim();
                 if (name.isEmpty()) {
                     input.setError("Enter a name");
                     return;
                 }
                 save.setEnabled(false);
-                dialog.dismiss();
                 action.accept(name);
+                dialog.dismiss();
             });
         });
         dialog.show();
@@ -1260,6 +1260,8 @@ public final class LibraryActivity extends Activity {
     private void addToolbarIcon(LinearLayout bar, String glyph, String description, View.OnClickListener action) {
         Button icon = actionButton(glyph, action);
         icon.setTextSize(24);
+        icon.setStateListAnimator(null);
+        icon.setElevation(0);
         icon.setContentDescription(description);
         int ripple = (palette.accent & 0xffffff) | 0x22000000;
         icon.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), null,
