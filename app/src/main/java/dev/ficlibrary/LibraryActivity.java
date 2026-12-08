@@ -499,8 +499,9 @@ public final class LibraryActivity extends Activity {
             title.setMaxLines(2);
             title.setEllipsize(TextUtils.TruncateAt.END);
             title.setPadding(dp(6), dp(8), dp(6), dp(8));
-            FrameLayout.LayoutParams titleLayout = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL);
-            titleLayout.setMarginStart(bitmap == null ? 0 : dp(36));
+            // Reserve equal space on both sides so the label is centered on the whole tile.
+            FrameLayout.LayoutParams titleLayout = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
+            titleLayout.setMarginStart(dp(48));
             titleLayout.setMarginEnd(dp(48));
             tile.addView(title, titleLayout);
             Button menu = toolbarIcon("⋮", "Options for " + name, view -> folderOptions(id));
@@ -1528,10 +1529,6 @@ public final class LibraryActivity extends Activity {
         PopupMenu popup = new PopupMenu(themedContext(), anchor, Gravity.END);
         popup.getMenu().add("Edit story").setOnMenuItemClickListener(item -> {
             editFicStory(active);
-            return true;
-        });
-        popup.getMenu().add("Edit details").setOnMenuItemClickListener(item -> {
-            editFicCard(active);
             return true;
         });
         popup.getMenu().add("Appearance").setOnMenuItemClickListener(item -> {
