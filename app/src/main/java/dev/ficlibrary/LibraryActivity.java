@@ -1486,7 +1486,9 @@ public final class LibraryActivity extends Activity {
 
         LinearLayout navigation = row();
         navigation.setGravity(Gravity.CENTER);
-        page.addView(navigation);
+        LinearLayout.LayoutParams navigationLayout = new LinearLayout.LayoutParams(-1, -2);
+        navigationLayout.topMargin = dp(8);
+        page.addView(navigation, navigationLayout);
         addToolbarIcon(navigation, "‹", "Previous chapter", view -> step(-1));
         chapterPicker = actionButton("Chapter", () -> chooseChapter(id, book));
         LinearLayout.LayoutParams pickerLayout = new LinearLayout.LayoutParams(-2, -2);
