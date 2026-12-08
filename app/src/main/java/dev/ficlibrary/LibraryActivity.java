@@ -125,6 +125,12 @@ public final class LibraryActivity extends Activity {
             query = saved.getString("query", "");
             pictureEntry = saved.getString("pictureEntry");
         }
+        for (String key : state.getAll().keySet()) {
+            if (!key.startsWith("manual:")) continue;
+            String id = key.substring("manual:".length());
+            Epub written = writtenBook(manualCard(id));
+            if (written != null) books.put(id, written);
+        }
         showLibrary();
         String reopen = saved == null ? null : saved.getString("active");
         String reopenDetails = saved == null ? null : saved.getString("detailsId");
@@ -319,17 +325,15 @@ public final class LibraryActivity extends Activity {
         headerLayout.bottomMargin = dp(12);
         page.addView(header, headerLayout);
 
-        LinearLayout actions = row();
-        actions.setPadding(dp(14), 0, dp(14), 0);
-        page.addView(actions);
-        if (inFolder()) {
-            button(actions, importing ? "Importing…" : "Import fic", this::pickBook);
-        } else if (favorites) {
-            button(actions, "Back", this::onBackPressed);
-        } else {
-            button(actions, "Favorites", () -> navigate(folder, true));
-        }
         if (!favorites) {
+            LinearLayout actions = row();
+            actions.setPadding(dp(14), 0, dp(14), 0);
+            page.addView(actions);
+            if (inFolder()) {
+                button(actions, importing ? "Importing…" : "Import fic", this::pickBook);
+            } else {
+                button(actions, "Favorites", () -> navigate(folder, true));
+            }
             button(actions, "New Folder", this::addFolder);
             LinearLayout add = row();
             add.setPadding(dp(14), 0, dp(14), 0);
@@ -462,7 +466,7 @@ public final class LibraryActivity extends Activity {
             if (pair == null || pair.getChildCount() == 2) {
                 pair = row();
                 LinearLayout.LayoutParams rowLayout = new LinearLayout.LayoutParams(-1, -2);
-                rowLayout.setMargins(dp(14), dp(10), dp(14), 0);
+                rowLayout.topMargin = dp(10);
                 results.addView(pair, rowLayout);
             }
             FrameLayout tile = new FrameLayout(this);
@@ -551,8 +555,7 @@ public final class LibraryActivity extends Activity {
             tagLine.setPadding(0, dp(4), 0, 0);
             text.addView(tagLine);
         }
-        Button menu = actionButton("⋮", options);
-        menu.setContentDescription("Options for " + title);
+        Button menu = toolbarIcon("⋮", "Options for " + title, options);
         card.addView(menu, new LinearLayout.LayoutParams(dp(48), dp(48)));
     }
 
@@ -595,9 +598,8 @@ public final class LibraryActivity extends Activity {
         if (!detail.isEmpty()) titles.addView(label(detail, 14, false));
         titles.setOnClickListener(view -> open.run());
         header.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
-        Button more = actionButton("⋮", options);
-        more.setContentDescription("Options for " + title);
-        header.addView(more, new LinearLayout.LayoutParams(dp(46), dp(48)));
+        Button more = toolbarIcon("⋮", "Options for " + title, options);
+        header.addView(more, new LinearLayout.LayoutParams(dp(48), dp(48)));
         if (!tags.isEmpty()) {
             TextView tagLine = label(tags, 14, false);
             tagLine.setTextColor(palette.accent);
@@ -665,8 +667,34 @@ public final class LibraryActivity extends Activity {
         return override == null ? fallback : asHtml(override);
     }
 
+    private Epub writtenBook(JSONObject fic) {
+        JSONArray chapters = fic.optJSONArray("chapters");
+        if (chapters == null || chapters.length() == 0) return null;
+        ArrayList<String> names = new ArrayList<>();
+        ArrayList<String> pages = new ArrayList<>();
+        for (int index = 0; index < chapters.length(); index++) {
+            JSONObject chapter = chapters.optJSONObject(index);
+            if (chapter == null) continue;
+            names.add(asHtml(chapter.optString("title")));
+            pages.add("<!doctype html><html><head><meta charset=\"utf-8\"></head><body>"
+                    + asHtml(chapter.optString("story")) + "</body></html>");
+        }
+        if (pages.isEmpty()) return null;
+        return new Epub(fic.optString("title"), fic.optString("author"), asHtml(fic.optString("tags")),
+                asHtml(fic.optString("summary")), names, pages);
+    }
+
+    private void addChapterFields(LinearLayout fields, String name, String story) {
+        int number = fields.getChildCount() / 2 + 1;
+        cardField(fields, "Chapter " + number + " title", name, true);
+        EditText body = cardField(fields, "Chapter " + number + " story", story, false);
+        body.setMinLines(3);
+        body.setGravity(Gravity.TOP | Gravity.START);
+    }
+
     private void editFicCard(String existingId) {
-        Epub book = existingId == null ? null : books.get(existingId);
+        Epub entry = existingId == null ? null : books.get(existingId);
+        Epub book = entry != null && entry.file != null ? entry : null;
         JSONObject saved = existingId == null || book != null ? new JSONObject() : manualCard(existingId);
         String destination = folder;
         ScrollView scroll = new ScrollView(this);
@@ -679,8 +707,31 @@ public final class LibraryActivity extends Activity {
                 : state.getString("tags:" + existingId, plain(book.tags)), false);
         EditText summary = cardField(form, "Description", book == null ? saved.optString("summary")
                 : state.getString("summary:" + existingId, plain(book.summary)), false);
+        LinearLayout chapterFields = new LinearLayout(this);
+        chapterFields.setOrientation(LinearLayout.VERTICAL);
+        JSONArray savedChapters = saved.optJSONArray("chapters");
+        int savedChapterCount = savedChapters == null ? 0 : savedChapters.length();
+        if (book == null) {
+            TextView heading = label("Chapters", 18, false);
+            heading.setPadding(0, dp(16), 0, dp(6));
+            form.addView(heading);
+            form.addView(chapterFields);
+            for (int index = 0; index < savedChapterCount; index++) {
+                JSONObject chapter = savedChapters.optJSONObject(index);
+                if (chapter != null) {
+                    addChapterFields(chapterFields, chapter.optString("title"), chapter.optString("story"));
+                }
+            }
+            Button add = actionButton("Add Chapter", () -> {
+                addChapterFields(chapterFields, "", "");
+                chapterFields.getChildAt(chapterFields.getChildCount() - 2).requestFocus();
+            });
+            LinearLayout.LayoutParams addLayout = new LinearLayout.LayoutParams(-1, -2);
+            addLayout.topMargin = dp(12);
+            form.addView(add, addLayout);
+        }
         AlertDialog dialog = new AlertDialog.Builder(themedContext())
-                .setTitle(existingId == null ? "New card" : "Edit card").setView(scroll)
+                .setTitle(existingId == null ? "New Fic" : "Edit Fic").setView(scroll)
                 .setPositiveButton("Save", null).setNegativeButton("Cancel", null).create();
         dialog.setOnShowListener(unused -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String name = title.getText().toString().trim();
@@ -697,6 +748,23 @@ public final class LibraryActivity extends Activity {
                 if (book == null) {
                     JSONObject card = new JSONObject().put("title", name).put("author", byline)
                             .put("tags", tagText).put("summary", description);
+                    JSONArray chapters = new JSONArray();
+                    for (int index = 0; index < chapterFields.getChildCount(); index += 2) {
+                        EditText chapterTitle = (EditText) chapterFields.getChildAt(index);
+                        EditText story = (EditText) chapterFields.getChildAt(index + 1);
+                        String titleText = chapterTitle.getText().toString().trim();
+                        String storyText = story.getText().toString();
+                        if (storyText.trim().isEmpty()) {
+                            if (index / 2 >= savedChapterCount && titleText.isEmpty()) continue;
+                            story.setError("Enter the chapter story");
+                            story.requestFocus();
+                            return;
+                        }
+                        chapters.put(new JSONObject().put("title", titleText).put("story", storyText));
+                    }
+                    card.put("chapters", chapters);
+                    Epub written = writtenBook(card);
+                    if (written != null) books.put(id, written);
                     edit.putString("manual:" + id, card.toString());
                     if (existingId == null) edit.putString("folder:" + id, destination);
                 } else {
@@ -871,7 +939,7 @@ public final class LibraryActivity extends Activity {
 
     private void bookOptions(String id, View anchor) {
         boolean starred = state.getBoolean("favorite:" + id, false);
-        boolean manual = !books.containsKey(id);
+        boolean manual = state.contains("manual:" + id);
         PopupMenu popup = new PopupMenu(themedContext(), anchor, Gravity.END);
         popup.getMenu().add(0, 1, 0, "Edit");
         if (!id.equals(detailsId)) popup.getMenu().add(0, 2, 1, "Details");
@@ -903,7 +971,7 @@ public final class LibraryActivity extends Activity {
                     refreshFicCards();
                     break;
                 case 7:
-                    confirm(manual ? "Remove this card?" : "Remove this fic and its bookmarks?",
+                    confirm(manual && !books.containsKey(id) ? "Remove this card?" : "Remove this fic and its bookmarks?",
                             () -> removeEntry(id));
                     break;
                 default:
@@ -1013,7 +1081,7 @@ public final class LibraryActivity extends Activity {
 
     private void removeEntry(String id) {
         Epub book = books.get(id);
-        if (book != null && !book.file.delete()) {
+        if (book != null && book.file != null && !book.file.delete()) {
             notifyUser("Could not remove the stored EPUB.");
             return;
         }
@@ -1187,8 +1255,8 @@ public final class LibraryActivity extends Activity {
                 String type = book.media.get(path);
                 if (type == null) return denied();
                 if ("application/xhtml+xml".equals(type)) type = "text/html";
-                try (ZipFile zip = new ZipFile(book.file)) {
-                    byte[] data = book.readPage(zip, path);
+                try {
+                    byte[] data = book.readPage(path);
                     if ("text/html".equals(type)) data = ReaderPage.render(data, font, fontSize);
                     Map<String, String> headers = Collections.singletonMap("Content-Security-Policy",
                             "default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'none'");
@@ -1285,7 +1353,7 @@ public final class LibraryActivity extends Activity {
 
     private Button toolbarIcon(String glyph, String description, View.OnClickListener action) {
         Button icon = actionButton(glyph, action);
-        icon.setTextSize(24);
+        icon.setTextSize("⋮".equals(glyph) ? 20 : 24);
         icon.setStateListAnimator(null);
         icon.setElevation(0);
         icon.setContentDescription(description);

@@ -25,6 +25,7 @@ final class Epub {
     static final int RESOURCE_LIMIT = 16 * 1024 * 1024;
     final File file;
     private final Ao3Chapters ao3;
+    private final List<String> writtenPages;
     final String title;
     final String author;
     final String tags;
@@ -41,6 +42,7 @@ final class Epub {
 
     Epub(File file) throws Exception {
         this.file = file;
+        writtenPages = null;
         try (ZipFile zip = new ZipFile(file)) {
             Document container = xml(zip, "META-INF/container.xml");
             NodeList roots = container.getElementsByTagNameNS("*", "rootfile");
@@ -116,6 +118,35 @@ final class Epub {
             } else {
                 for (String path : chapters) chapterNames.add(match(CHAPTER_TITLE, chapterStart(zip, path)));
             }
+        }
+    }
+
+    Epub(String title, String author, String tags, String summary,
+         List<String> names, List<String> pages) {
+        this.file = null;
+        this.ao3 = null;
+        this.cover = null;
+        this.title = title;
+        this.author = author;
+        this.tags = tags;
+        this.summary = summary;
+        writtenPages = new ArrayList<>(pages);
+        chapterNames.addAll(names);
+        for (int index = 0; index < pages.size(); index++) {
+            String path = "chapter-" + (index + 1) + ".html";
+            chapters.add(path);
+            media.put(path, "text/html");
+        }
+    }
+
+    byte[] readPage(String path) throws IOException {
+        if (writtenPages != null) {
+            int index = chapters.indexOf(path);
+            if (index < 0) throw new IOException("Unknown chapter");
+            return writtenPages.get(index).getBytes(StandardCharsets.UTF_8);
+        }
+        try (ZipFile zip = new ZipFile(file)) {
+            return readPage(zip, path);
         }
     }
 

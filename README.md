@@ -10,7 +10,7 @@ A personal Android library for downloaded AO3 EPUB and HTML files. The app keeps
 
 The app's **Import fic** button opens Android's file picker. Choose your downloaded EPUB or HTML file. The reader lists separate chapters when the HTML download contains AO3 chapter markup, including for previously imported copies. A saved position from the old continuous view may need to be set again. The options beside each fic let you rename it in the library, choose a picture, favorite it, move it, or remove the library copy. Folder options let you rename a folder or choose its picture. Search matches folder names, fic titles, original filenames, and authors.
 
-Use **New card** to enter a title, author, tags, and description by hand. Tap a manual card to edit it, or use its options to choose a picture, move it, or add it to Favorites. Manual cards are catalog entries.
+Use **New Fic** to enter a title, author, tags, and description by hand. Tap **Add Chapter** to enter a chapter title and story, then repeat for more chapters. Save and tap the card to open the fic in the reader. Use the card’s **Edit** option to add or revise chapters later.
 
 Open an imported fic to navigate its sections or save a named color bookmark. **Continue reading** opens the most recently read fic at its saved position. Keep your original downloads if you want to restore the books after uninstalling the app or clearing its data.
 
