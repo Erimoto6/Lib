@@ -63,6 +63,7 @@ import java.util.regex.Pattern;
 import java.util.zip.ZipFile;
 
 public final class LibraryActivity extends Activity {
+    private static final int LIBRARY_CARD_GAP = 10;
     private static final int PICK_FIC = 1;
     private static final int PICK_PICTURE = 2;
     private static final long IMPORT_LIMIT = 128L * 1024 * 1024;
@@ -365,7 +366,6 @@ public final class LibraryActivity extends Activity {
             tappable(resume, palette.tile, 8, () -> openBook(last));
             LinearLayout.LayoutParams resumeLayout = new LinearLayout.LayoutParams(-1, -2);
             resumeLayout.topMargin = dp(8);
-            resumeLayout.bottomMargin = dp(8);
             page.addView(resume, resumeLayout);
         }
 
@@ -441,7 +441,7 @@ public final class LibraryActivity extends Activity {
             if (!searchable.toLowerCase(Locale.ROOT).contains(filter)) continue;
             String tags = book == null ? asHtml(manual.optString("tags")) : editedMarkup(id, "tags", book.tags);
             String summary = book == null ? asHtml(manual.optString("summary")) : editedMarkup(id, "summary", book.summary);
-            Runnable open = book == null ? () -> editFicCard(id) : () -> openBook(id);
+            Runnable open = book == null ? () -> editFicStory(id) : () -> openBook(id);
             String title = (starred ? "★  " : "") + bookTitle(id);
             View.OnClickListener options = view -> bookOptions(id, view);
             if (inFolder()) {
@@ -466,7 +466,7 @@ public final class LibraryActivity extends Activity {
             if (pair == null || pair.getChildCount() == 2) {
                 pair = row();
                 LinearLayout.LayoutParams rowLayout = new LinearLayout.LayoutParams(-1, -2);
-                rowLayout.topMargin = dp(10);
+                rowLayout.topMargin = dp(LIBRARY_CARD_GAP);
                 results.addView(pair, rowLayout);
             }
             FrameLayout tile = new FrameLayout(this);
@@ -492,6 +492,8 @@ public final class LibraryActivity extends Activity {
             TextView title = label(name, 13, false);
             title.setTypeface(Typeface.MONOSPACE);
             title.setGravity(Gravity.CENTER);
+            title.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+            title.setIncludeFontPadding(false);
             title.setMaxLines(2);
             title.setEllipsize(TextUtils.TruncateAt.END);
             title.setPadding(0, dp(8), 0, dp(8));
@@ -526,7 +528,7 @@ public final class LibraryActivity extends Activity {
         card.setPadding(dp(10), dp(8), 0, dp(8));
         tappable(card, palette.tile, 8, open);
         LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
-        layout.topMargin = dp(12);
+        layout.topMargin = dp(LIBRARY_CARD_GAP);
         results.addView(card, layout);
 
         Bitmap bitmap = cardCover(picture, book);
@@ -577,7 +579,7 @@ public final class LibraryActivity extends Activity {
         shape.setStroke(dp(1), palette.border);
         card.setBackground(shape);
         LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
-        layout.setMargins(0, dp(6), 0, dp(4));
+        layout.topMargin = dp(LIBRARY_CARD_GAP);
         results.addView(card, layout);
         LinearLayout header = row();
         card.addView(header);
@@ -658,8 +660,8 @@ public final class LibraryActivity extends Activity {
 
     private String bookTitle(String id) {
         Epub book = books.get(id);
-        return book == null ? manualCard(id).optString("title", "Untitled")
-                : state.getString("title:" + id, book.title);
+        String title = book == null ? manualCard(id).optString("title") : state.getString("title:" + id, book.title);
+        return title.isEmpty() ? "Untitled Fic" : title;
     }
 
     private String editedMarkup(String id, String field, String fallback) {
@@ -676,20 +678,94 @@ public final class LibraryActivity extends Activity {
             JSONObject chapter = chapters.optJSONObject(index);
             if (chapter == null) continue;
             names.add(asHtml(chapter.optString("title")));
+            String notes = chapter.optString("notes");
+            String noteMarkup = notes.trim().isEmpty() ? "" : "<aside style=\"margin-bottom:1em;text-align:center\"><em>"
+                    + asHtml(notes) + "</em></aside>";
             pages.add("<!doctype html><html><head><meta charset=\"utf-8\"></head><body>"
-                    + asHtml(chapter.optString("story")) + "</body></html>");
+                    + noteMarkup + asHtml(chapter.optString("story")) + "</body></html>");
         }
         if (pages.isEmpty()) return null;
         return new Epub(fic.optString("title"), fic.optString("author"), asHtml(fic.optString("tags")),
                 asHtml(fic.optString("summary")), names, pages);
     }
 
-    private void addChapterFields(LinearLayout fields, String name, String story) {
-        int number = fields.getChildCount() / 2 + 1;
-        cardField(fields, "Chapter " + number + " title", name, true);
-        EditText body = cardField(fields, "Chapter " + number + " story", story, false);
-        body.setMinLines(3);
-        body.setGravity(Gravity.TOP | Gravity.START);
+    private static final class ChapterFields {
+        final EditText title;
+        final EditText story;
+        final EditText notes;
+
+        ChapterFields(EditText title, EditText story, EditText notes) {
+            this.title = title;
+            this.story = story;
+            this.notes = notes;
+        }
+    }
+
+    private ChapterFields addChapterFields(LinearLayout form, int number, JSONObject chapter) {
+        TextView heading = label("Chapter " + number, 18, false);
+        heading.setPadding(0, dp(12), 0, dp(6));
+        form.addView(heading);
+        EditText title = cardField(form, "Chapter title", chapter.optString("title"), true);
+        EditText story = cardField(form, "Story", chapter.optString("story"), false);
+        story.setMinLines(4);
+        story.setGravity(Gravity.TOP | Gravity.START);
+        EditText notes = cardField(form, "Author notes", chapter.optString("notes"), false);
+        return new ChapterFields(title, story, notes);
+    }
+
+    private void editFicStory(String id) {
+        JSONObject fic = manualCard(id);
+        JSONArray stored = fic.optJSONArray("chapters");
+        LinearLayout form = dialogForm();
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
+        LinearLayout chapterForm = new LinearLayout(this);
+        chapterForm.setOrientation(LinearLayout.VERTICAL);
+        form.addView(chapterForm);
+        ArrayList<ChapterFields> chapters = new ArrayList<>();
+        if (stored != null) {
+            for (int index = 0; index < stored.length(); index++) {
+                JSONObject chapter = stored.optJSONObject(index);
+                if (chapter != null) chapters.add(addChapterFields(chapterForm, chapters.size() + 1, chapter));
+            }
+        }
+        int savedCount = chapters.size();
+        if (chapters.isEmpty()) chapters.add(addChapterFields(chapterForm, 1, new JSONObject()));
+        Button add = actionButton("Add Chapter", () -> {
+            ChapterFields next = addChapterFields(chapterForm, chapters.size() + 1, new JSONObject());
+            chapters.add(next);
+            next.title.requestFocus();
+        });
+        LinearLayout.LayoutParams addLayout = new LinearLayout.LayoutParams(-1, -2);
+        addLayout.topMargin = dp(12);
+        form.addView(add, addLayout);
+        new AlertDialog.Builder(themedContext()).setTitle("Edit Story").setView(scroll)
+                .setNegativeButton("Cancel", null).setPositiveButton("Save", (dialog, which) -> {
+                    try {
+                        JSONArray updated = new JSONArray();
+                        for (int index = 0; index < chapters.size(); index++) {
+                            ChapterFields fields = chapters.get(index);
+                            String title = fields.title.getText().toString().trim();
+                            String story = fields.story.getText().toString();
+                            String notes = fields.notes.getText().toString();
+                            if (index >= savedCount && title.isEmpty() && story.trim().isEmpty()
+                                    && notes.trim().isEmpty()) continue;
+                            updated.put(new JSONObject().put("title", title).put("story", story).put("notes", notes));
+                        }
+                        fic.put("chapters", updated);
+                        state.edit().putString("manual:" + id, fic.toString()).apply();
+                        if (refreshWrittenBook(id, fic)) openBook(id);
+                    } catch (org.json.JSONException error) {
+                        notifyUser("Could not save story.");
+                    }
+                }).show();
+    }
+
+    private boolean refreshWrittenBook(String id, JSONObject fic) {
+        Epub written = writtenBook(fic);
+        if (written == null) return false;
+        books.put(id, written);
+        return true;
     }
 
     private void editFicCard(String existingId) {
@@ -707,38 +783,11 @@ public final class LibraryActivity extends Activity {
                 : state.getString("tags:" + existingId, plain(book.tags)), false);
         EditText summary = cardField(form, "Description", book == null ? saved.optString("summary")
                 : state.getString("summary:" + existingId, plain(book.summary)), false);
-        LinearLayout chapterFields = new LinearLayout(this);
-        chapterFields.setOrientation(LinearLayout.VERTICAL);
-        JSONArray savedChapters = saved.optJSONArray("chapters");
-        int savedChapterCount = savedChapters == null ? 0 : savedChapters.length();
-        if (book == null) {
-            TextView heading = label("Chapters", 18, false);
-            heading.setPadding(0, dp(16), 0, dp(6));
-            form.addView(heading);
-            form.addView(chapterFields);
-            for (int index = 0; index < savedChapterCount; index++) {
-                JSONObject chapter = savedChapters.optJSONObject(index);
-                if (chapter != null) {
-                    addChapterFields(chapterFields, chapter.optString("title"), chapter.optString("story"));
-                }
-            }
-            Button add = actionButton("Add Chapter", () -> {
-                addChapterFields(chapterFields, "", "");
-                chapterFields.getChildAt(chapterFields.getChildCount() - 2).requestFocus();
-            });
-            LinearLayout.LayoutParams addLayout = new LinearLayout.LayoutParams(-1, -2);
-            addLayout.topMargin = dp(12);
-            form.addView(add, addLayout);
-        }
         AlertDialog dialog = new AlertDialog.Builder(themedContext())
                 .setTitle(existingId == null ? "New Fic" : "Edit Fic").setView(scroll)
                 .setPositiveButton("Save", null).setNegativeButton("Cancel", null).create();
         dialog.setOnShowListener(unused -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String name = title.getText().toString().trim();
-            if (name.isEmpty()) {
-                title.setError("Enter a title");
-                return;
-            }
             try {
                 String id = existingId == null ? UUID.randomUUID().toString() : existingId;
                 String byline = author.getText().toString().trim();
@@ -746,26 +795,10 @@ public final class LibraryActivity extends Activity {
                 String description = summary.getText().toString().trim();
                 SharedPreferences.Editor edit = state.edit();
                 if (book == null) {
-                    JSONObject card = new JSONObject().put("title", name).put("author", byline)
+                    saved.put("title", name).put("author", byline)
                             .put("tags", tagText).put("summary", description);
-                    JSONArray chapters = new JSONArray();
-                    for (int index = 0; index < chapterFields.getChildCount(); index += 2) {
-                        EditText chapterTitle = (EditText) chapterFields.getChildAt(index);
-                        EditText story = (EditText) chapterFields.getChildAt(index + 1);
-                        String titleText = chapterTitle.getText().toString().trim();
-                        String storyText = story.getText().toString();
-                        if (storyText.trim().isEmpty()) {
-                            if (index / 2 >= savedChapterCount && titleText.isEmpty()) continue;
-                            story.setError("Enter the chapter story");
-                            story.requestFocus();
-                            return;
-                        }
-                        chapters.put(new JSONObject().put("title", titleText).put("story", storyText));
-                    }
-                    card.put("chapters", chapters);
-                    Epub written = writtenBook(card);
-                    if (written != null) books.put(id, written);
-                    edit.putString("manual:" + id, card.toString());
+                    edit.putString("manual:" + id, saved.toString());
+                    refreshWrittenBook(id, saved);
                     if (existingId == null) edit.putString("folder:" + id, destination);
                 } else {
                     edit.putString("title:" + id, name).putString("author:" + id, byline)
@@ -941,7 +974,8 @@ public final class LibraryActivity extends Activity {
         boolean starred = state.getBoolean("favorite:" + id, false);
         boolean manual = state.contains("manual:" + id);
         PopupMenu popup = new PopupMenu(themedContext(), anchor, Gravity.END);
-        popup.getMenu().add(0, 1, 0, "Edit");
+        popup.getMenu().add(0, 1, 0, "Edit details");
+        if (manual) popup.getMenu().add(0, 8, 0, "Edit story");
         if (!id.equals(detailsId)) popup.getMenu().add(0, 2, 1, "Details");
         popup.getMenu().add(0, 3, 2, starred ? "Remove favorite" : "Add to favorites");
         popup.getMenu().add(0, 4, 3, "Move to folder");
@@ -952,6 +986,9 @@ public final class LibraryActivity extends Activity {
             switch (item.getItemId()) {
                 case 1:
                     editFicCard(id);
+                    break;
+                case 8:
+                    editFicStory(id);
                     break;
                 case 2:
                     showFicDetails(id);
@@ -1377,7 +1414,13 @@ public final class LibraryActivity extends Activity {
 
     private void showReaderOptions(View anchor) {
         PopupMenu popup = new PopupMenu(themedContext(), anchor, Gravity.END);
-        popup.getMenu().add("Edit").setOnMenuItemClickListener(item -> {
+        if (state.contains("manual:" + active)) {
+            popup.getMenu().add("Edit story").setOnMenuItemClickListener(item -> {
+                editFicStory(active);
+                return true;
+            });
+        }
+        popup.getMenu().add("Edit details").setOnMenuItemClickListener(item -> {
             editFicCard(active);
             return true;
         });
