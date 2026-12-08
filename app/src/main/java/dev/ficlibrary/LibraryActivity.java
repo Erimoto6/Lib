@@ -9,6 +9,7 @@ import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -504,6 +505,15 @@ public final class LibraryActivity extends Activity {
             titleLayout.setMarginStart(dp(48));
             titleLayout.setMarginEnd(dp(48));
             tile.addView(title, titleLayout);
+            tile.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+                title.setTranslationY(0);
+                if (title.getLineCount() != 1 || title.getLayout().getEllipsisCount(0) != 0) return;
+                Rect ink = new Rect();
+                title.getPaint().getTextBounds(name, 0, name.length(), ink);
+                if (ink.isEmpty()) return;
+                float textCenter = title.getTop() + title.getBaseline() + ink.exactCenterY();
+                title.setTranslationY(tile.getHeight() / 2f - textCenter);
+            });
             Button menu = toolbarIcon("⋮", "Options for " + name, view -> folderOptions(id));
             tile.addView(menu, new FrameLayout.LayoutParams(dp(48), dp(48),
                     Gravity.END | Gravity.CENTER_VERTICAL));
