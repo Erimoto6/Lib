@@ -30,6 +30,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -176,6 +177,7 @@ public final class LibraryActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (active != null || detailsId != null) showLibrary();
+        else if (!query.trim().isEmpty()) navigate(folder, favorites);
         else if (favorites) navigate(folder, false);
         else if (!folder.isEmpty()) navigate(state.getString("parent:" + folder, ""), false);
         else super.onBackPressed();
@@ -341,7 +343,7 @@ public final class LibraryActivity extends Activity {
         }
 
         String last = state.getString("last", "");
-        if (!inFolder() && books.containsKey(last)) {
+        if (!favorites && !inFolder() && books.containsKey(last)) {
             LinearLayout resume = new LinearLayout(this);
             resume.setOrientation(LinearLayout.VERTICAL);
             resume.setPadding(dp(12), dp(8), dp(12), dp(8));
@@ -460,11 +462,10 @@ public final class LibraryActivity extends Activity {
             if (pair == null || pair.getChildCount() == 2) {
                 pair = row();
                 LinearLayout.LayoutParams rowLayout = new LinearLayout.LayoutParams(-1, -2);
-                rowLayout.topMargin = dp(10);
+                rowLayout.setMargins(dp(14), dp(10), dp(14), 0);
                 results.addView(pair, rowLayout);
             }
-            LinearLayout tile = row();
-            tile.setGravity(Gravity.CENTER_VERTICAL);
+            FrameLayout tile = new FrameLayout(this);
             tile.setMinimumHeight(dp(64));
             tappable(tile, palette.tile, 8, () -> navigate(id, false));
             tile.setOnLongClickListener(view -> {
@@ -478,8 +479,9 @@ public final class LibraryActivity extends Activity {
                     ImageView image = new ImageView(this);
                     image.setImageBitmap(bitmap);
                     image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                    LinearLayout.LayoutParams imageLayout = new LinearLayout.LayoutParams(dp(30), dp(42));
-                    imageLayout.leftMargin = dp(6);
+                    FrameLayout.LayoutParams imageLayout = new FrameLayout.LayoutParams(
+                            dp(30), dp(42), Gravity.START | Gravity.CENTER_VERTICAL);
+                    imageLayout.setMarginStart(dp(6));
                     tile.addView(image, imageLayout);
                 }
             }
@@ -488,9 +490,14 @@ public final class LibraryActivity extends Activity {
             title.setGravity(Gravity.CENTER);
             title.setMaxLines(2);
             title.setEllipsize(TextUtils.TruncateAt.END);
-            title.setPadding(dp(5), 0, 0, 0);
-            tile.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-            addToolbarIcon(tile, "⋮", "Options for " + name, view -> folderOptions(id));
+            title.setPadding(0, dp(8), 0, dp(8));
+            FrameLayout.LayoutParams titleLayout = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
+            titleLayout.setMarginStart(dp(38));
+            titleLayout.setMarginEnd(dp(38));
+            tile.addView(title, titleLayout);
+            Button menu = toolbarIcon("⋮", "Options for " + name, view -> folderOptions(id));
+            tile.addView(menu, new FrameLayout.LayoutParams(dp(48), dp(48),
+                    Gravity.END | Gravity.CENTER_VERTICAL));
             // A wrap-content row must measure the folder even when its other cell is a spacer.
             LinearLayout.LayoutParams tileLayout = new LinearLayout.LayoutParams(0, -2, 1);
             if (pair.getChildCount() == 1) tileLayout.leftMargin = dp(12);
@@ -1234,6 +1241,14 @@ public final class LibraryActivity extends Activity {
         addToolbarIcon(toolbar, "←", "Back to library", view -> showLibrary());
         toolbar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
 
+        ImageButton favorite = imageButton(R.drawable.ic_heart_outline, "Add to favorites", null);
+        updateFavoriteButton(favorite, state.getBoolean("favorite:" + id, false));
+        favorite.setOnClickListener(view -> {
+            boolean starred = !state.getBoolean("favorite:" + id, false);
+            state.edit().putBoolean("favorite:" + id, starred).apply();
+            updateFavoriteButton(favorite, starred);
+        });
+        toolbar.addView(favorite, new LinearLayout.LayoutParams(dp(48), dp(48)));
         toolbar.addView(imageButton(R.drawable.ic_bookmark_outline, "Bookmarks", this::showBookmarks),
                 new LinearLayout.LayoutParams(dp(48), dp(48)));
         addToolbarIcon(toolbar, "⋮", "Reading options", this::showReaderOptions);
@@ -1258,7 +1273,17 @@ public final class LibraryActivity extends Activity {
         page.addView(title);
     }
 
+    private void updateFavoriteButton(ImageButton button, boolean starred) {
+        button.setImageResource(starred ? R.drawable.ic_heart_filled : R.drawable.ic_heart_outline);
+        button.setImageTintList(ColorStateList.valueOf(starred ? palette.accent : palette.text));
+        button.setContentDescription(starred ? "Remove from favorites" : "Add to favorites");
+    }
+
     private void addToolbarIcon(LinearLayout bar, String glyph, String description, View.OnClickListener action) {
+        bar.addView(toolbarIcon(glyph, description, action), new LinearLayout.LayoutParams(dp(48), dp(48)));
+    }
+
+    private Button toolbarIcon(String glyph, String description, View.OnClickListener action) {
         Button icon = actionButton(glyph, action);
         icon.setTextSize(24);
         icon.setStateListAnimator(null);
@@ -1267,7 +1292,7 @@ public final class LibraryActivity extends Activity {
         int ripple = (palette.accent & 0xffffff) | 0x22000000;
         icon.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), null,
                 surface(palette.text, 8)));
-        bar.addView(icon, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        return icon;
     }
 
     private ImageButton imageButton(int resource, String description, Runnable action) {
@@ -1278,7 +1303,7 @@ public final class LibraryActivity extends Activity {
         button.setContentDescription(description);
         int ripple = (palette.accent & 0xffffff) | 0x22000000;
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), null, surface(palette.text, 8)));
-        button.setOnClickListener(view -> action.run());
+        if (action != null) button.setOnClickListener(view -> action.run());
         return button;
     }
 
