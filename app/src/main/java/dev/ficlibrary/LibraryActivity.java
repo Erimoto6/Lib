@@ -82,6 +82,9 @@ public final class LibraryActivity extends Activity {
         }
     }
     private static final Pattern TAG_LINK = Pattern.compile("(?is)<a\\b[^>]*>(.*?)</a>");
+    private static final Pattern NUMBERED_CHAPTER = Pattern.compile(
+            "(?i)^(?:chapter[\\s\\p{Zs}]+(?:\\p{Nd}+|[ivxlcdm]+)(?=$|[\\s\\p{Zs}:.)–—-])"
+                    + "|\\p{Nd}+(?=$|[.):]|\\s*[-–—]))");
     private static final String BOOK_HOST = "book.invalid";
     private static final String[] COLOR_NAMES = {"Rose", "Gold", "Green", "Blue", "Purple"};
     private static final int[] COLORS = {0xff9d2345, 0xff825300, 0xff286244, 0xff255c94, 0xff70469a};
@@ -1355,7 +1358,13 @@ public final class LibraryActivity extends Activity {
         String[] names = new String[book.chapters.size()];
         for (int index = 0; index < names.length; index++) {
             String title = plain(book.chapterNames.get(index));
-            names[index] = (index + 1) + ". " + (title.isEmpty() ? "Untitled section" : title);
+            if (title.isEmpty()) {
+                names[index] = Integer.toString(index + 1);
+            } else if (NUMBERED_CHAPTER.matcher(title).find()) {
+                names[index] = title;
+            } else {
+                names[index] = (index + 1) + ". " + title;
+            }
         }
         AlertDialog picker = new AlertDialog.Builder(themedContext()).setTitle("Chapters")
                 .setItems(names, (dialog, index) -> loadChapter(index, null, 0))
